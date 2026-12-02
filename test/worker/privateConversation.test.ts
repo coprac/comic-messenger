@@ -642,6 +642,30 @@ describe("private conversation authentication", () => {
 				type: "message_duplicate",
 				messageId: "message-test-001",
 			});
+			const historyResponse = new Promise((resolve) => {
+				socket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
+			socket.send(JSON.stringify({ type: "request_history" }));
+
+			expect(await historyResponse).toEqual({
+				type: "history",
+				messages: [
+					{
+						type: "message",
+						seq: 1,
+						messageId: "message-test-001",
+						senderId: "message-sender-test",
+						text: "Bonjour depuis Comic Messenger !",
+						createdAt: expect.any(Number),
+					},
+				],
+				hasMore: false,
+			});
+
 			const savedMessages = await runInDurableObject(stub, (_instance, state) =>
 				state.storage.sql
 					.exec(
