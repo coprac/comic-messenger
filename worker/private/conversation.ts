@@ -54,7 +54,9 @@ function parsePrivateClientAction(
 			}
 			return {
 				type: "request_history",
-				...("beforeSeq" in value ? { beforeSeq: value.beforeSeq as number } : {}),
+				...("beforeSeq" in value
+					? { beforeSeq: value.beforeSeq as number }
+					: {}),
 				...("limit" in value ? { limit: value.limit as number } : {}),
 			};
 		}
@@ -326,14 +328,17 @@ export class PrivateConversationDO extends DurableObject<Env> {
 						)
 						.toArray();
 					const hasMore = rows.length > limit;
-					const messages = rows.slice(0, limit).reverse().map((row) => ({
-						type: "message" as const,
-						seq: row.seq,
-						messageId: row.client_message_id,
-						senderId: row.sender_uid,
-						text: row.text,
-						createdAt: row.created_at,
-					}));
+					const messages = rows
+						.slice(0, limit)
+						.reverse()
+						.map((row) => ({
+							type: "message" as const,
+							seq: row.seq,
+							messageId: row.client_message_id,
+							senderId: row.sender_uid,
+							text: row.text,
+							createdAt: row.created_at,
+						}));
 					ws.send(JSON.stringify({ type: "history", messages, hasMore }));
 					return;
 				}
