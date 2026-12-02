@@ -365,14 +365,14 @@ export class PrivateConversationDO extends DurableObject<Env> {
 				});
 
 				if (wasAlreadySaved) {
-  ws.send(
-    JSON.stringify({
-      type: "message_duplicate",
-      messageId: savedMessage.client_message_id,
-    }),
-  );
-  return;
-}
+					ws.send(
+						JSON.stringify({
+							type: "message_duplicate",
+							messageId: savedMessage.client_message_id,
+						}),
+					);
+					return;
+				}
 				// Broadcast only to connected members who may access this message.
 				for (const recipient of this.ctx.getWebSockets()) {
 					if (recipient.readyState !== WebSocket.READY_STATE_OPEN) {

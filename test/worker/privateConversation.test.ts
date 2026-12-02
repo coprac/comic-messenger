@@ -444,217 +444,222 @@ describe("private conversation authentication", () => {
 			vi.unstubAllGlobals();
 		}
 	});
-		it("saves an authenticated message in SQLite", async () => {
-	const { privateKey, publicKey } = await websocketTestKeyPair;
-	const jwk = await exportJWK(publicKey);
+	it("saves an authenticated message in SQLite", async () => {
+		const { privateKey, publicKey } = await websocketTestKeyPair;
+		const jwk = await exportJWK(publicKey);
 
-	const token = await new SignJWT({
-		auth_time: Math.floor(Date.now() / 1000),
-	})
-		.setProtectedHeader({ alg: "RS256", kid: WEBSOCKET_TEST_KID })
-		.setSubject("message-sender-test")
-		.setIssuer("https://securetoken.google.com/comic-messenger")
-		.setAudience("comic-messenger")
-		.setIssuedAt()
-		.setExpirationTime("1h")
-		.sign(privateKey);
-	const recipientToken = await new SignJWT({
-  auth_time: Math.floor(Date.now() / 1000),
-})
-  .setProtectedHeader({ alg: "RS256", kid: WEBSOCKET_TEST_KID })
-  .setSubject("message-recipient-test")
-  .setIssuer("https://securetoken.google.com/comic-messenger")
-  .setAudience("comic-messenger")
-  .setIssuedAt()
-  .setExpirationTime("1h")
-  .sign(privateKey);	
+		const token = await new SignJWT({
+			auth_time: Math.floor(Date.now() / 1000),
+		})
+			.setProtectedHeader({ alg: "RS256", kid: WEBSOCKET_TEST_KID })
+			.setSubject("message-sender-test")
+			.setIssuer("https://securetoken.google.com/comic-messenger")
+			.setAudience("comic-messenger")
+			.setIssuedAt()
+			.setExpirationTime("1h")
+			.sign(privateKey);
+		const recipientToken = await new SignJWT({
+			auth_time: Math.floor(Date.now() / 1000),
+		})
+			.setProtectedHeader({ alg: "RS256", kid: WEBSOCKET_TEST_KID })
+			.setSubject("message-recipient-test")
+			.setIssuer("https://securetoken.google.com/comic-messenger")
+			.setAudience("comic-messenger")
+			.setIssuedAt()
+			.setExpirationTime("1h")
+			.sign(privateKey);
 
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async () =>
-			Response.json({
-				keys: [{ ...jwk, kid: WEBSOCKET_TEST_KID, alg: "RS256", use: "sig" }],
-			}),
-		),
-	);
-
-	const id = env.PRIVATE_CONVERSATION.idFromName(
-		"private-message-persistence",
-	);
-	const stub = env.PRIVATE_CONVERSATION.get(id);
-
-	await runInDurableObject(stub, async (_instance, state) => {
-		const sql = state.storage.sql;
-		sql.exec(
-			"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
-			"message-sender-test",
-			Date.now(),
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({
+					keys: [{ ...jwk, kid: WEBSOCKET_TEST_KID, alg: "RS256", use: "sig" }],
+				}),
+			),
 		);
-		sql.exec(
-			"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)",
-			"message-sender-test",
-			Date.now(),
+
+		const id = env.PRIVATE_CONVERSATION.idFromName(
+			"private-message-persistence",
 		);
-		sql.exec(
-  "INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'member', 1, ?)",
-  "message-recipient-test",
-  Date.now(),
-);
-	});
+		const stub = env.PRIVATE_CONVERSATION.get(id);
 
-	let socket: WebSocket | undefined;
-	let recipientSocket: WebSocket | undefined;
-	try {
-		const response = await stub.fetch("https://comic.test/websocket", {
-	headers: { Upgrade: "websocket" },
-});
-
-socket = response.webSocket ?? undefined;
-
-if (!socket) {
-	throw new Error("WebSocket connection failed");
-}
-
-socket.accept();
-const recipientResponse = await stub.fetch("https://comic.test/websocket", {
-  headers: { Upgrade: "websocket" },
-});
-
-recipientSocket = recipientResponse.webSocket ?? undefined;
-
-if (!recipientSocket) {
-  throw new Error("Recipient WebSocket connection failed");
-}
-
-recipientSocket.accept();
-		const authenticated = new Promise((resolve) => {
-			socket?.addEventListener(
-				"message",
-				(event) => resolve(JSON.parse(String(event.data))),
-				{ once: true },
+		await runInDurableObject(stub, async (_instance, state) => {
+			const sql = state.storage.sql;
+			sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
+				"message-sender-test",
+				Date.now(),
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)",
+				"message-sender-test",
+				Date.now(),
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'member', 1, ?)",
+				"message-recipient-test",
+				Date.now(),
 			);
 		});
 
-		socket.send(JSON.stringify({ type: "authenticate", token }));
+		let socket: WebSocket | undefined;
+		let recipientSocket: WebSocket | undefined;
+		try {
+			const response = await stub.fetch("https://comic.test/websocket", {
+				headers: { Upgrade: "websocket" },
+			});
 
-		expect(await authenticated).toEqual({ type: "authenticated" });
-const recipientAuthenticated = new Promise((resolve) => {
-  recipientSocket?.addEventListener(
-    "message",
-    (event) => resolve(JSON.parse(String(event.data))),
-    { once: true },
-  );
-});
+			socket = response.webSocket ?? undefined;
 
-recipientSocket.send(JSON.stringify({ type: "authenticate", token: recipientToken }));
+			if (!socket) {
+				throw new Error("WebSocket connection failed");
+			}
 
-expect(await recipientAuthenticated).toEqual({ type: "authenticated" });
-		const delivered = new Promise((resolve) => {
-			socket?.addEventListener(
-				"message",
-				(event) => resolve(JSON.parse(String(event.data))),
-				{ once: true },
+			socket.accept();
+			const recipientResponse = await stub.fetch(
+				"https://comic.test/websocket",
+				{
+					headers: { Upgrade: "websocket" },
+				},
 			);
-		});
-const recipientDelivered = new Promise((resolve) => {
-  recipientSocket?.addEventListener(
-    "message",
-    (event) => resolve(JSON.parse(String(event.data))),
-    { once: true },
-  );
-});
-		socket.send(
-			JSON.stringify({
-				type: "send_message",
-				clientMessageId: "message-test-001",
+
+			recipientSocket = recipientResponse.webSocket ?? undefined;
+
+			if (!recipientSocket) {
+				throw new Error("Recipient WebSocket connection failed");
+			}
+
+			recipientSocket.accept();
+			const authenticated = new Promise((resolve) => {
+				socket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
+
+			socket.send(JSON.stringify({ type: "authenticate", token }));
+
+			expect(await authenticated).toEqual({ type: "authenticated" });
+			const recipientAuthenticated = new Promise((resolve) => {
+				recipientSocket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
+
+			recipientSocket.send(
+				JSON.stringify({ type: "authenticate", token: recipientToken }),
+			);
+
+			expect(await recipientAuthenticated).toEqual({ type: "authenticated" });
+			const delivered = new Promise((resolve) => {
+				socket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
+			const recipientDelivered = new Promise((resolve) => {
+				recipientSocket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
+			socket.send(
+				JSON.stringify({
+					type: "send_message",
+					clientMessageId: "message-test-001",
+					text: "Bonjour depuis Comic Messenger !",
+				}),
+			);
+
+			const serverMessage = (await delivered) as {
+				type: string;
+				messageId: string;
+				senderId: string;
+				text: string;
+			};
+
+			expect(serverMessage).toMatchObject({
+				type: "message",
+				messageId: "message-test-001",
+				senderId: "message-sender-test",
 				text: "Bonjour depuis Comic Messenger !",
-			}),
-		);
+			});
+			const recipientMessage = (await recipientDelivered) as {
+				type: string;
+				messageId: string;
+				senderId: string;
+				text: string;
+			};
 
-		const serverMessage = (await delivered) as {
-			type: string;
-			messageId: string;
-			senderId: string;
-			text: string;
-		};
+			expect(recipientMessage).toMatchObject({
+				type: "message",
+				messageId: "message-test-001",
+				senderId: "message-sender-test",
+				text: "Bonjour depuis Comic Messenger !",
+			});
+			const duplicateResponse = new Promise((resolve) => {
+				socket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
 
-		expect(serverMessage).toMatchObject({
-			type: "message",
-			messageId: "message-test-001",
-			senderId: "message-sender-test",
-			text: "Bonjour depuis Comic Messenger !",
-		});
-		const recipientMessage = (await recipientDelivered) as {
-  type: string;
-  messageId: string;
-  senderId: string;
-  text: string;
-};
+			socket.send(
+				JSON.stringify({
+					type: "send_message",
+					clientMessageId: "message-test-001",
+					text: "Bonjour depuis Comic Messenger !",
+				}),
+			);
 
-expect(recipientMessage).toMatchObject({
-  type: "message",
-  messageId: "message-test-001",
-  senderId: "message-sender-test",
-  text: "Bonjour depuis Comic Messenger !",
-});
-const duplicateResponse = new Promise((resolve) => {
-  socket?.addEventListener(
-    "message",
-    (event) => resolve(JSON.parse(String(event.data))),
-    { once: true },
-  );
-});
+			expect(await duplicateResponse).toEqual({
+				type: "message_duplicate",
+				messageId: "message-test-001",
+			});
+			const conflictingDuplicate = new Promise((resolve) => {
+				socket?.addEventListener(
+					"message",
+					(event) => resolve(JSON.parse(String(event.data))),
+					{ once: true },
+				);
+			});
 
-socket.send(
-  JSON.stringify({
-    type: "send_message",
-    clientMessageId: "message-test-001",
-    text: "Bonjour depuis Comic Messenger !",
-  }),
-);
+			socket.send(
+				JSON.stringify({
+					type: "send_message",
+					clientMessageId: "message-test-001",
+					text: "Ce texte est différent !",
+				}),
+			);
 
-expect(await duplicateResponse).toEqual({
-  type: "message_duplicate",
-  messageId: "message-test-001",
-});
-const conflictingDuplicate = new Promise((resolve) => {
-  socket?.addEventListener(
-    "message",
-    (event) => resolve(JSON.parse(String(event.data))),
-    { once: true },
-  );
-});
+			expect(await conflictingDuplicate).toEqual({
+				type: "message_duplicate",
+				messageId: "message-test-001",
+			});
+			const savedMessages = await runInDurableObject(stub, (_instance, state) =>
+				state.storage.sql
+					.exec(
+						"SELECT seq, sender_uid, text, client_message_id FROM conversation_messages",
+					)
+					.toArray(),
+			);
 
-socket.send(
-  JSON.stringify({
-    type: "send_message",
-    clientMessageId: "message-test-001",
-    text: "Ce texte est différent !",
-  }),
-);
-
-expect(await conflictingDuplicate).toEqual({
-  type: "message_duplicate",
-  messageId: "message-test-001",
-});
-		const savedMessages = await runInDurableObject(stub, (_instance, state) =>
-			state.storage.sql
-				.exec(
-					"SELECT seq, sender_uid, text, client_message_id FROM conversation_messages",
-				)
-				.toArray(),
-		);
-
-		expect(savedMessages).toHaveLength(1);
-		expect(savedMessages[0]).toMatchObject({
-			sender_uid: "message-sender-test",
-			text: "Bonjour depuis Comic Messenger !",
-			client_message_id: "message-test-001",
-		});
-	} finally {
-		socket?.close();
-		recipientSocket?.close();
-		vi.unstubAllGlobals();
-	}
-});
+			expect(savedMessages).toHaveLength(1);
+			expect(savedMessages[0]).toMatchObject({
+				sender_uid: "message-sender-test",
+				text: "Bonjour depuis Comic Messenger !",
+				client_message_id: "message-test-001",
+			});
+		} finally {
+			socket?.close();
+			recipientSocket?.close();
+			vi.unstubAllGlobals();
+		}
+	});
 });

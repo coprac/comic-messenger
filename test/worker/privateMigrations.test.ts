@@ -74,5 +74,4 @@ describe("private conversation migrations", () => {
 		expect(second.migrations).toBe(2);
 		expect(second.creator).toBe("test-creator");
 	});
-
 });
