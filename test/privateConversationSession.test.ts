@@ -43,7 +43,15 @@ function setup(isOpen = true) {
 	const receive = (message: PrivateServerMessage): void => {
 		handlers?.onMessage(message);
 	};
-	return { session, sent, receive, connect, close, transport, handlers: () => handlers };
+	return {
+		session,
+		sent,
+		receive,
+		connect,
+		close,
+		transport,
+		handlers: () => handlers,
+	};
 }
 
 describe("createPrivateConversationSession", () => {
@@ -62,7 +70,9 @@ describe("createPrivateConversationSession", () => {
 			text: "hello",
 			createdAt: 100,
 		});
-		expect(session.getSnapshot().conversation.messages.map((item) => item.text)).toEqual(["hello"]);
+		expect(
+			session.getSnapshot().conversation.messages.map((item) => item.text),
+		).toEqual(["hello"]);
 		expect(listener).toHaveBeenCalledTimes(2);
 	});
 
@@ -73,7 +83,11 @@ describe("createPrivateConversationSession", () => {
 			{ type: "send_message", clientMessageId: "client-1", text: "hello" },
 		]);
 		expect(session.getSnapshot().conversation.pending).toMatchObject([
-			{ clientMessageId: "client-1", text: "hello", status: "sending" },
+			{
+				clientMessageId: "client-1",
+				text: "hello",
+				status: "sending",
+			},
 		]);
 	});
 
@@ -92,19 +106,23 @@ describe("createPrivateConversationSession", () => {
 		session.send("hello");
 		receive({ type: "message_duplicate", messageId: "client-1" });
 
-		expect(session.getSnapshot().conversation.pending[0]?.status).toBe("acknowledged");
+		expect(
+			session.getSnapshot().conversation.pending[0]?.status,
+		).toBe("acknowledged");
 		expect(sent.at(-1)).toEqual({ type: "request_history" });
 
 		receive({
 			type: "history",
-			messages: [{
-				type: "message",
-				seq: 1,
-				messageId: "client-1",
-				senderId: "user-1",
-				text: "hello",
-				createdAt: 100,
-			}],
+			messages: [
+				{
+					type: "message",
+					seq: 1,
+					messageId: "client-1",
+					senderId: "user-1",
+					text: "hello",
+					createdAt: 100,
+				},
+			],
 			hasMore: false,
 		});
 		expect(session.getSnapshot().conversation.pending).toEqual([]);
@@ -116,14 +134,16 @@ describe("createPrivateConversationSession", () => {
 
 		receive({
 			type: "history",
-			messages: [{
-				type: "message",
-				seq: 8,
-				messageId: "m8",
-				senderId: "user-2",
-				text: "older",
-				createdAt: 800,
-			}],
+			messages: [
+				{
+					type: "message",
+					seq: 8,
+					messageId: "m8",
+					senderId: "user-2",
+					text: "older",
+					createdAt: 800,
+				},
+			],
 			hasMore: true,
 		});
 		expect(session.loadOlderHistory()).toBe(true);
