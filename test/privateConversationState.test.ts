@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PrivateHistory, PrivateMessage } from "../src/protocol/privateConversation.js";
 import { PrivateConversationState } from "../src/browser/privateConversationState.js";
+import type {
+	PrivateHistory,
+	PrivateMessage,
+} from "../src/protocol/privateConversation.js";
 
 function message(
 	seq: number,
