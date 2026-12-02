@@ -18,6 +18,53 @@ interface SendPrivateMessage {
 	text: string;
 }
 
+interface RequestPrivateHistory {
+	type: "request_history";
+	beforeSeq?: number;
+	limit?: number;
+}
+
+type PrivateClientAction = SendPrivateMessage | RequestPrivateHistory;
+
+function parsePrivateClientAction(
+	raw: string | ArrayBuffer,
+): PrivateClientAction | null {
+	if (typeof raw !== "string" || raw.length > 12_000) return null;
+
+	try {
+		const value: unknown = JSON.parse(raw);
+		if (typeof value !== "object" || value === null || !("type" in value)) {
+			return null;
+		}
+
+		if (value.type === "request_history") {
+			if (
+				("beforeSeq" in value &&
+					(value.beforeSeq === null ||
+						typeof value.beforeSeq !== "number" ||
+						!Number.isSafeInteger(value.beforeSeq) ||
+						value.beforeSeq < 1)) ||
+				("limit" in value &&
+					(value.limit === null ||
+						typeof value.limit !== "number" ||
+						!Number.isSafeInteger(value.limit) ||
+						value.limit < 1))
+			) {
+				return null;
+			}
+			return {
+				type: "request_history",
+				...("beforeSeq" in value ? { beforeSeq: value.beforeSeq as number } : {}),
+				...("limit" in value ? { limit: value.limit as number } : {}),
+			};
+		}
+
+		return parseSendPrivateMessage(raw);
+	} catch {
+		return null;
+	}
+}
+
 function parseSendPrivateMessage(
 	raw: string | ArrayBuffer,
 ): SendPrivateMessage | null {
@@ -226,9 +273,9 @@ export class PrivateConversationDO extends DurableObject<Env> {
 				return;
 			}
 
-			const message = parseSendPrivateMessage(raw);
+			const action = parsePrivateClientAction(raw);
 
-			if (!message) {
+			if (!action) {
 				ws.send(
 					JSON.stringify({
 						type: "error",
@@ -241,6 +288,57 @@ export class PrivateConversationDO extends DurableObject<Env> {
 
 			try {
 				const sql = this.ctx.storage.sql;
+				if (action.type === "request_history") {
+					const membership = sql
+						.exec<{ joined_seq: number; left_seq: number | null }>(
+							`SELECT joined_seq, left_seq
+							 FROM conversation_members
+							 WHERE uid = ? AND left_seq IS NULL
+							 ORDER BY id DESC
+							 LIMIT 1`,
+							state.uid,
+						)
+						.toArray()[0];
+
+					if (!membership) {
+						ws.close(1008, "Not a conversation member");
+						return;
+					}
+
+					const limit = Math.min(action.limit ?? 50, 100);
+					const beforeSeq = action.beforeSeq ?? Number.MAX_SAFE_INTEGER;
+					const rows = sql
+						.exec<{
+							seq: number;
+							sender_uid: string;
+							text: string;
+							created_at: number;
+							client_message_id: string;
+						}>(
+							`SELECT seq, sender_uid, text, created_at, client_message_id
+							 FROM conversation_messages
+							 WHERE seq >= ? AND seq < ?
+							 ORDER BY seq DESC
+							 LIMIT ?`,
+							membership.joined_seq,
+						beforeSeq,
+						limit + 1,
+						)
+						.toArray();
+					const hasMore = rows.length > limit;
+					const messages = rows.slice(0, limit).reverse().map((row) => ({
+						type: "message" as const,
+						seq: row.seq,
+						messageId: row.client_message_id,
+						senderId: row.sender_uid,
+						text: row.text,
+						createdAt: row.created_at,
+					}));
+					ws.send(JSON.stringify({ type: "history", messages, hasMore }));
+					return;
+				}
+
+				const message = action;
 
 				const membership = sql
 					.exec<{ id: number; joined_seq: number }>(
