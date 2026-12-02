@@ -44,6 +44,11 @@ export interface PrivateHistory {
 	hasMore: boolean;
 }
 
+export interface PrivateMessageDuplicate {
+	type: "message_duplicate";
+	messageId: string;
+}
+
 export interface PrivateError {
 	type: "error";
 	code: string;
@@ -54,4 +59,5 @@ export type PrivateServerMessage =
 	| PrivateAuthenticated
 	| PrivateMessage
 	| PrivateHistory
+	| PrivateMessageDuplicate
 	| PrivateError;
