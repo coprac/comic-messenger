@@ -23,7 +23,8 @@ describe("transport isolation", () => {
 				const allowed =
 					specifier.startsWith("./") ||
 					specifier.includes("/protocol/") ||
-					specifier === "../types.js";
+					specifier === "../types.js" ||
+					specifier === "../reconnect.js";
 				expect(allowed, `${file} imports ${specifier}`).toBe(true);
 			}
 		}

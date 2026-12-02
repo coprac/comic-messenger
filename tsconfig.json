@@ -10,6 +10,6 @@
 		"skipLibCheck": true,
 		"types": ["node", "vite/client"]
 	},
-	"include": ["src", "test", "playwright.config.ts"],
+	"include": ["src", "test", "playwright.config.ts", "worker/env.d.ts"],
 	"exclude": ["test/worker"]
 }

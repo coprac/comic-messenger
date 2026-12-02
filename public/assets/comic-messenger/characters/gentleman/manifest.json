@@ -1,0 +1,48 @@
+{
+	"avatars": [
+		{
+			"avatarID": 9001,
+			"name": "gentleman",
+			"type": "simple",
+			"iconPoseID": 9002,
+			"flags": 0,
+			"poses": [
+				{
+					"poseID": 9001,
+					"localPoseID": 1,
+					"width": 1024,
+					"height": 1536,
+					"sprite": {
+						"atlasUrl": "/assets/comic-messenger/characters/gentleman/gentleman-atlas.png",
+						"x": 0,
+						"y": 0
+					}
+				},
+				{
+					"poseID": 9002,
+					"localPoseID": 2,
+					"width": 512,
+					"height": 512,
+					"sprite": {
+						"atlasUrl": "/assets/comic-messenger/characters/gentleman/gentleman-icon-v2.png",
+						"x": 0,
+						"y": 0
+					}
+				}
+			],
+			"faces": [],
+			"torsos": [],
+			"bodies": [
+				{
+					"poseID": 9001,
+					"emotion": 0,
+					"emotionIndex": 9,
+					"intensity": 0,
+					"intensityTenths": 0,
+					"faceX": 512,
+					"faceY": 300
+				}
+			]
+		}
+	]
+}

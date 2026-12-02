@@ -14,7 +14,7 @@ import {
 	type ServerMessage,
 } from "../protocol/room.js";
 import { createDoTransport } from "../transports/do/doTransport.js";
-import { historyHasGap } from "../transports/do/websocketReconnect.js";
+import { historyHasGap } from "../transports/reconnect.js";
 import type { TransportStatus } from "../transports/types.js";
 import { mentionsNick } from "./addressing.js";
 import type { AvatarAtlasCache } from "./avatarAssets.js";

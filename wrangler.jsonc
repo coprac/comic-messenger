@@ -42,6 +42,10 @@
 			{
 				"name": "ROOM_DIRECTORY",
 				"class_name": "RoomDirectoryDO"
+			},
+			{
+				"name": "PRIVATE_CONVERSATION",
+				"class_name": "PrivateConversationDO"
 			}
 		]
 	},
@@ -53,6 +57,10 @@
 		{
 			"tag": "v2",
 			"new_sqlite_classes": ["RoomDirectoryDO"]
+		},
+		{
+			"tag": "v3",
+			"new_sqlite_classes": ["PrivateConversationDO"]
 		}
 	],
 	// invocation logs record a client IP per connection into this account; kept off by default, console output and exceptions still land

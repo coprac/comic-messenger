@@ -2,6 +2,7 @@
 
 import type { AvatarData } from "../engine/avatar.js";
 import { artUrl } from "./artUrl.js";
+import { signInWithGoogle } from "./auth.js";
 import { AvatarAtlasCache } from "./avatarAssets.js";
 import { BackdropCache } from "./backdropAssets.js";
 import { loadCanvasFonts } from "./canvasText.js";
@@ -250,6 +251,24 @@ function wireBackgroundPicker(
 
 async function main(): Promise<void> {
 	const status = element("status");
+	const googleButton = element<HTMLButtonElement>("google-sign-in");
+
+	googleButton.addEventListener("click", async () => {
+		googleButton.disabled = true;
+		status.textContent = "Connexion à Google en cours…";
+
+		try {
+			const user = await signInWithGoogle();
+			status.textContent = `Connecté avec Google : ${user.displayName ?? user.email}`;
+		} catch (error) {
+			status.textContent =
+				error instanceof Error
+					? error.message
+					: "Échec de la connexion Google.";
+		} finally {
+			googleButton.disabled = false;
+		}
+	});
 	const tabBadge = wireTabUnreadBadge();
 	const notifyBell = wireNotifyBell();
 	// keep the push worker fresh for returning subscribers; everyone else gets one lazily at first bell use
@@ -262,14 +281,30 @@ async function main(): Promise<void> {
 	wireSidebarMore();
 	wireSidebarResize();
 	await loadCanvasFonts();
+
 	const response = await fetch(artUrl("/assets/avatars/manifest.json"));
 	if (!response.ok)
 		throw new Error(`failed to load avatar manifest: ${response.status}`);
 	const manifest = (await response.json()) as { avatars: AvatarData[] };
+
+	const customResponse = await fetch(
+		artUrl("/assets/comic-messenger/characters/gentleman/manifest.json"),
+	);
+	if (!customResponse.ok)
+		throw new Error(
+			`Failed to load custom avatar manifest: ${customResponse.status}`,
+		);
+	const customManifest = (await customResponse.json()) as {
+		avatars: AvatarData[];
+	};
+
+	// Combine the original catalogue with our separately maintained custom characters.
+	const avatars = [...manifest.avatars, ...customManifest.avatars];
+
 	const atlases = new AvatarAtlasCache();
 	const backdrops = new BackdropCache();
-	await Promise.all([atlases.preload(manifest.avatars), backdrops.load()]);
-	wireJoinForm(manifest.avatars, atlases);
+	await Promise.all([atlases.preload(avatars), backdrops.load()]);
+	wireJoinForm(avatars, atlases);
 
 	const hooks: SessionHooks = {
 		applyProfile: null,
@@ -279,9 +314,7 @@ async function main(): Promise<void> {
 	};
 	wireRoomList(() => hooks.refreshRooms);
 	const avatarDisplayName = (avatarID: number): string => {
-		const cast = manifest.avatars.find(
-			(avatar) => avatar.avatarID === avatarID,
-		);
+		const cast = avatars.find((avatar) => avatar.avatarID === avatarID);
 		return cast ? displayName(cast.name) : `#${avatarID}`;
 	};
 
@@ -297,7 +330,7 @@ async function main(): Promise<void> {
 		if (remembered) remembered.checked = true;
 	}
 
-	const syncProfileAvatar = wireProfilePicker(manifest.avatars, atlases, hooks);
+	const syncProfileAvatar = wireProfilePicker(avatars, atlases, hooks);
 	const syncBackground = wireBackgroundPicker(backdrops);
 	status.dataset.ready = "true";
 
@@ -307,7 +340,7 @@ async function main(): Promise<void> {
 	const view = new RoomView(
 		atlases,
 		backdrops,
-		manifest.avatars,
+		avatars,
 		element("panels"),
 		element("strip"),
 		loadFeatures(),
@@ -353,7 +386,7 @@ async function main(): Promise<void> {
 
 	const deps: SessionDeps = {
 		view,
-		avatars: manifest.avatars,
+		avatars,
 		atlases,
 		hooks,
 		avatarDisplayName,

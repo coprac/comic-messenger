@@ -1,0 +1,454 @@
+import { DurableObject } from "cloudflare:workers";
+import { verifyFirebaseIdToken } from "../firebaseAuth.js";
+import { applyPrivateMigrations } from "./migrations.js";
+
+interface PrivateSocketState {
+	authenticated: boolean;
+	uid?: string;
+	authDeadline?: number;
+}
+
+interface AuthenticationMessage {
+	type: "authenticate";
+	token: string;
+}
+interface SendPrivateMessage {
+	type: "send_message";
+	clientMessageId: string;
+	text: string;
+}
+
+function parseSendPrivateMessage(
+	raw: string | ArrayBuffer,
+): SendPrivateMessage | null {
+	if (typeof raw !== "string" || raw.length > 12_000) {
+		return null;
+	}
+
+	try {
+		const value: unknown = JSON.parse(raw);
+
+		if (typeof value !== "object" || value === null) {
+			return null;
+		}
+
+		if (
+			!("type" in value) ||
+			value.type !== "send_message" ||
+			!("clientMessageId" in value) ||
+			typeof value.clientMessageId !== "string" ||
+			value.clientMessageId.length === 0 ||
+			value.clientMessageId.length > 128 ||
+			!("text" in value) ||
+			typeof value.text !== "string" ||
+			value.text.trim().length === 0 ||
+			value.text.length > 4000
+		) {
+			return null;
+		}
+
+		return {
+			type: "send_message",
+			clientMessageId: value.clientMessageId,
+			text: value.text,
+		};
+	} catch {
+		return null;
+	}
+}
+
+interface CreateConversationRequest {
+	creatorUid: string;
+}
+
+function parseAuthenticationMessage(
+	raw: string | ArrayBuffer,
+): AuthenticationMessage | null {
+	if (typeof raw !== "string" || raw.length > 12_000) return null;
+
+	try {
+		const value: unknown = JSON.parse(raw);
+
+		if (
+			typeof value !== "object" ||
+			value === null ||
+			!("type" in value) ||
+			value.type !== "authenticate" ||
+			!("token" in value) ||
+			typeof value.token !== "string" ||
+			value.token.length === 0
+		) {
+			return null;
+		}
+
+		return { type: "authenticate", token: value.token };
+	} catch {
+		return null;
+	}
+}
+
+export class PrivateConversationDO extends DurableObject<Env> {
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, env);
+
+		ctx.blockConcurrencyWhile(async () => {
+			applyPrivateMigrations(this.ctx.storage);
+		});
+	}
+
+	async fetch(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+
+		// This internal endpoint is called by the Worker after Firebase verification.
+		if (url.pathname === "/internal/create" && request.method === "POST") {
+			return this.createConversation(request);
+		}
+
+		if (url.pathname !== "/websocket") {
+			return new Response("Not found", { status: 404 });
+		}
+
+		if (request.headers.get("Upgrade") !== "websocket") {
+			return new Response("Expected a WebSocket upgrade", {
+				status: 426,
+			});
+		}
+
+		const pair = new WebSocketPair();
+		this.ctx.acceptWebSocket(pair[1]);
+		const authDeadline = Date.now() + 15_000;
+
+		pair[1].serializeAttachment({
+			authenticated: false,
+			authDeadline,
+		});
+
+		const currentAlarm = await this.ctx.storage.getAlarm();
+
+		if (currentAlarm === null || authDeadline < currentAlarm) {
+			await this.ctx.storage.setAlarm(authDeadline);
+		}
+
+		return new Response(null, {
+			status: 101,
+			webSocket: pair[0],
+		});
+	}
+
+	private async createConversation(request: Request): Promise<Response> {
+		let body: CreateConversationRequest;
+
+		try {
+			body = (await request.json()) as CreateConversationRequest;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+
+		if (
+			typeof body.creatorUid !== "string" ||
+			body.creatorUid.length === 0 ||
+			body.creatorUid.length > 128
+		) {
+			return Response.json({ error: "Invalid creator" }, { status: 400 });
+		}
+
+		const existing = this.ctx.storage.sql
+			.exec("SELECT id FROM private_conversation WHERE id = 1")
+			.toArray();
+
+		if (existing.length > 0) {
+			return Response.json(
+				{ error: "Conversation already exists" },
+				{ status: 409 },
+			);
+		}
+
+		const now = Date.now();
+
+		this.ctx.storage.transactionSync(() => {
+			this.ctx.storage.sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
+				body.creatorUid,
+				now,
+			);
+
+			this.ctx.storage.sql.exec(
+				`INSERT INTO conversation_members
+					(uid, role, joined_seq, joined_at)
+					VALUES (?, 'creator', 1, ?)`,
+				body.creatorUid,
+				now,
+			);
+		});
+
+		return Response.json({ created: true }, { status: 201 });
+	}
+
+	async alarm(): Promise<void> {
+		const now = Date.now();
+		let nextDeadline: number | undefined;
+
+		for (const ws of this.ctx.getWebSockets()) {
+			const state = ws.deserializeAttachment() as PrivateSocketState;
+
+			if (state.authenticated) {
+				continue;
+			}
+
+			const deadline = state.authDeadline ?? 0;
+
+			if (deadline <= now) {
+				ws.close(1008, "Authentication timeout");
+			} else if (nextDeadline === undefined || deadline < nextDeadline) {
+				nextDeadline = deadline;
+			}
+		}
+
+		if (nextDeadline !== undefined) {
+			await this.ctx.storage.setAlarm(nextDeadline);
+		}
+	}
+
+	async webSocketMessage(
+		ws: WebSocket,
+		raw: string | ArrayBuffer,
+	): Promise<void> {
+		const state = ws.deserializeAttachment() as PrivateSocketState;
+
+		if (!state.authenticated && Date.now() > (state.authDeadline ?? 0)) {
+			ws.close(1008, "Authentication timeout");
+			return;
+		}
+
+		if (state.authenticated) {
+			if (!state.uid) {
+				ws.close(1008, "Invalid socket identity");
+				return;
+			}
+
+			const message = parseSendPrivateMessage(raw);
+
+			if (!message) {
+				ws.send(
+					JSON.stringify({
+						type: "error",
+						code: "invalid_message",
+						message: "Invalid message format",
+					}),
+				);
+				return;
+			}
+
+			try {
+				const sql = this.ctx.storage.sql;
+
+				const membership = sql
+					.exec<{ id: number; joined_seq: number }>(
+						`SELECT id, joined_seq
+					 FROM conversation_members
+					 WHERE uid = ? AND left_seq IS NULL
+					 LIMIT 1`,
+						state.uid,
+					)
+					.toArray()[0];
+
+				if (!membership) {
+					ws.close(1008, "Not a conversation member");
+					return;
+				}
+				const savedMessageResult = this.ctx.storage.transactionSync(() => {
+					const existing = sql
+						.exec<{
+							seq: number;
+							episode_id: number;
+							text: string;
+							created_at: number;
+							client_message_id: string;
+						}>(
+							`SELECT seq, episode_id, text, created_at, client_message_id
+			 FROM conversation_messages
+			 WHERE sender_uid = ? AND client_message_id = ?
+			 LIMIT 1`,
+							state.uid,
+							message.clientMessageId,
+						)
+						.toArray()[0];
+
+					if (existing) {
+						return { saved: existing, duplicate: true };
+					}
+
+					let episode = sql
+						.exec<{ id: number }>(
+							`SELECT id
+			 FROM conversation_episodes
+			 WHERE closed_at IS NULL
+			 ORDER BY id DESC
+			 LIMIT 1`,
+						)
+						.toArray()[0];
+
+					const now = Date.now();
+
+					if (!episode) {
+						sql.exec(
+							`INSERT INTO conversation_episodes
+			 (started_at, last_message_at)
+			 VALUES (?, ?)`,
+							now,
+							now,
+						);
+
+						episode = sql
+							.exec<{ id: number }>("SELECT last_insert_rowid() AS id")
+							.one();
+					}
+
+					sql.exec(
+						`INSERT INTO conversation_messages
+		 (episode_id, sender_uid, text, created_at, client_message_id)
+		 VALUES (?, ?, ?, ?, ?)`,
+						episode.id,
+						state.uid,
+						message.text,
+						now,
+						message.clientMessageId,
+					);
+
+					sql.exec(
+						`UPDATE conversation_episodes
+		 SET last_message_at = ?
+		 WHERE id = ?`,
+						now,
+						episode.id,
+					);
+
+					const saved = sql
+						.exec<{
+							seq: number;
+							episode_id: number;
+							text: string;
+							created_at: number;
+							client_message_id: string;
+						}>(
+							`SELECT seq, episode_id, text, created_at, client_message_id
+			 FROM conversation_messages
+			 WHERE sender_uid = ? AND client_message_id = ?
+			 LIMIT 1`,
+							state.uid,
+							message.clientMessageId,
+						)
+						.one();
+
+					return { saved, duplicate: false };
+				});
+
+				const savedMessage = savedMessageResult.saved;
+				const wasAlreadySaved = savedMessageResult.duplicate;
+				if (!savedMessage) {
+					ws.send(
+						JSON.stringify({
+							type: "error",
+							code: "message_save_failed",
+							message: "Unable to save message",
+						}),
+					);
+					return;
+				}
+				const outgoing = JSON.stringify({
+					type: "message",
+					seq: savedMessage.seq,
+					messageId: savedMessage.client_message_id,
+					senderId: state.uid,
+					text: savedMessage.text,
+					createdAt: savedMessage.created_at,
+				});
+
+				if (wasAlreadySaved) {
+  ws.send(
+    JSON.stringify({
+      type: "message_duplicate",
+      messageId: savedMessage.client_message_id,
+    }),
+  );
+  return;
+}
+				// Broadcast only to connected members who may access this message.
+				for (const recipient of this.ctx.getWebSockets()) {
+					if (recipient.readyState !== WebSocket.READY_STATE_OPEN) {
+						continue;
+					}
+
+					const recipientState =
+						recipient.deserializeAttachment() as PrivateSocketState;
+
+					if (!recipientState.authenticated || !recipientState.uid) {
+						continue;
+					}
+
+					const recipientMembership = sql
+						.exec<{ joined_seq: number }>(
+							`SELECT joined_seq
+						 FROM conversation_members
+						 WHERE uid = ? AND left_seq IS NULL
+						 LIMIT 1`,
+							recipientState.uid,
+						)
+						.toArray()[0];
+
+					if (
+						recipientMembership &&
+						recipientMembership.joined_seq <= savedMessage.seq
+					) {
+						recipient.send(outgoing);
+					}
+				}
+			} catch {
+				ws.send(
+					JSON.stringify({
+						type: "error",
+						code: "message_save_failed",
+						message: "Unable to save message",
+					}),
+				);
+			}
+
+			return;
+		}
+
+		const authMessage = parseAuthenticationMessage(raw);
+
+		if (!authMessage) {
+			ws.close(1008, "Authentication required");
+			return;
+		}
+
+		try {
+			const identity = await verifyFirebaseIdToken(authMessage.token);
+
+			const membership = this.ctx.storage.sql
+				.exec(
+					`SELECT id
+				 FROM conversation_members
+				 WHERE uid = ? AND left_seq IS NULL
+				 LIMIT 1`,
+					identity.uid,
+				)
+				.toArray();
+
+			if (membership.length === 0) {
+				ws.close(1008, "Not a conversation member");
+				return;
+			}
+
+			ws.serializeAttachment({
+				authenticated: true,
+				uid: identity.uid,
+			});
+
+			ws.send(JSON.stringify({ type: "authenticated" }));
+		} catch {
+			ws.close(1008, "Authentication failed");
+		}
+	}
+}

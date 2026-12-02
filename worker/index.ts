@@ -7,17 +7,65 @@ import {
 	roomNameFromPath,
 } from "../src/protocol/room.js";
 import { RoomDirectoryDO } from "./directory.js";
+import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 import { createStudioServer } from "./mcp/server.js";
 import { isProhibited, screeningEnabled } from "./moderation.js";
+import { PrivateConversationDO } from "./private/conversation.js";
 import { stripSvgResponse } from "./render/stripSvg.js";
 import { ChatRoomDO } from "./room.js";
 import { SHORT_LINK_PATH, shortLinkResponse } from "./shortlink.js";
 
-export { ChatRoomDO, RoomDirectoryDO };
+export { ChatRoomDO, PrivateConversationDO, RoomDirectoryDO };
 
 const MAX_SCREEN_TEXTS = 200;
 const MAX_SCREEN_CHARS = 2000;
 const MAX_MCP_BODY = 256 * 1024;
+
+async function createPrivateConversation(
+	request: Request,
+	env: Env,
+): Promise<Response> {
+	if (request.method !== "POST") {
+		return Response.json({ error: "method not allowed" }, { status: 405 });
+	}
+
+	const authorization = request.headers.get("Authorization");
+	const bearerMatch = authorization?.match(/^Bearer\s+(.+)$/i);
+	const token = bearerMatch?.[1]?.trim();
+
+	if (!token || token.length > 12_000) {
+		return Response.json({ error: "authentication required" }, { status: 401 });
+	}
+
+	let identity: Awaited<ReturnType<typeof verifyFirebaseIdToken>>;
+
+	try {
+		identity = await verifyFirebaseIdToken(token);
+	} catch {
+		return Response.json({ error: "invalid authentication" }, { status: 401 });
+	}
+
+	const conversationId = crypto.randomUUID();
+	const stub = env.PRIVATE_CONVERSATION.getByName(conversationId);
+
+	const creationResponse = await stub.fetch(
+		"https://comic.internal/internal/create",
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ creatorUid: identity.uid }),
+		},
+	);
+
+	if (!creationResponse.ok) {
+		return Response.json(
+			{ error: "conversation creation failed" },
+			{ status: 500 },
+		);
+	}
+
+	return Response.json({ conversationId }, { status: 201 });
+}
 
 // the studio's profanity screen; the wordlist stays here so it never ships to a browser
 async function moderate(request: Request, env: Env): Promise<Response> {
@@ -82,9 +130,31 @@ export default {
 		}
 		if (url.pathname.startsWith("/api/")) {
 			if (url.pathname === "/api/moderate") return moderate(request, env);
+
+			if (url.pathname === "/api/private/conversations") {
+				return createPrivateConversation(request, env);
+			}
+
 			const allowed = resolveRoomAllowlist(env.ROOMS);
 			if (url.pathname === "/api/rooms")
 				return Response.json({ rooms: await roomDirectory(env, allowed) });
+
+			const privateConversationMatch = url.pathname.match(
+				/^\/api\/private\/conversations\/([A-Za-z0-9_-]{1,128})\/websocket$/,
+			);
+
+			const conversationId = privateConversationMatch?.[1];
+
+			if (conversationId) {
+				const websocketRequest = new Request(
+					new URL("/websocket", request.url),
+					request,
+				);
+
+				return env.PRIVATE_CONVERSATION.getByName(conversationId).fetch(
+					websocketRequest,
+				);
+			}
 			const room = roomNameFromPath(url.pathname);
 			if (!room) return Response.json({ error: "not found" }, { status: 404 });
 			// reject unknown rooms before touching a DO: the bound that keeps a public deploy finite

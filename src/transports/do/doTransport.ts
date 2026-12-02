@@ -1,12 +1,12 @@
 // Durable Object transport: WebSocket lifecycle, reconnect loop, heartbeat, liveness watchdog.
 
 import { parseServerMessage } from "../../protocol/room.js";
-import type { RoomTransport, TransportHandlers } from "../types.js";
 import {
 	describeWebSocketClose,
 	reconnectDelay,
 	shouldReconnect,
-} from "./websocketReconnect.js";
+} from "../reconnect.js";
+import type { RoomTransport, TransportHandlers } from "../types.js";
 
 // liveness: a send expects a reply frame; the composer greys out fast, the pipe is declared dead a beat later
 const HEARTBEAT_MS = 10_000;

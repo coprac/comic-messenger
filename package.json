@@ -70,7 +70,9 @@
 	},
 	"dependencies": {
 		"@modelcontextprotocol/server": "^2.3.0",
+		"firebase": "^13.4.0",
 		"gifenc": "^1.0.3",
+		"jose": "^6.2.18",
 		"mp4-muxer": "^5.2.2",
 		"obscenity": "^0.4.6",
 		"zod": "^4.6.7"
