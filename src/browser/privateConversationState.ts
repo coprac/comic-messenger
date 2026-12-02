@@ -1,4 +1,7 @@
-import type { PrivateHistory, PrivateMessage } from "../protocol/privateConversation.js";
+import type {
+	PrivateHistory,
+	PrivateMessage,
+} from "../protocol/privateConversation.js";
 
 export type PendingPrivateMessageStatus = "sending" | "acknowledged" | "failed";
 
@@ -22,7 +25,11 @@ export class PrivateConversationState {
 	private readonly pendingById = new Map<string, PendingPrivateMessage>();
 	private hasMoreHistory = false;
 
-	addPending(clientMessageId: string, text: string, createdAt = Date.now()): void {
+	addPending(
+		clientMessageId: string,
+		text: string,
+		createdAt = Date.now(),
+	): void {
 		if (this.messagesById.has(clientMessageId)) return;
 		this.pendingById.set(clientMessageId, {
 			clientMessageId,
@@ -39,11 +46,18 @@ export class PrivateConversationState {
 
 	receiveMessage(message: PrivateMessage): void {
 		this.mergeMessage(message);
-		this.pendingById.delete(message.messageId);
+		if (this.messagesById.get(message.messageId)?.seq === message.seq) {
+			this.pendingById.delete(message.messageId);
+		}
 	}
 
 	receiveHistory(history: PrivateHistory): void {
-		for (const message of history.messages) this.mergeMessage(message);
+		for (const message of history.messages) {
+			this.mergeMessage(message);
+			if (this.messagesById.get(message.messageId)?.seq === message.seq) {
+				this.pendingById.delete(message.messageId);
+			}
+		}
 		this.hasMoreHistory = history.hasMore;
 	}
 
