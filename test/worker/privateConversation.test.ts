@@ -483,8 +483,8 @@ describe("private conversation authentication", () => {
 	);
 	const stub = env.PRIVATE_CONVERSATION.get(id);
 
-	await runInDurableObject(stub, async (instance) => {
-		const sql = instance.ctx.storage.sql;
+	await runInDurableObject(stub, async (_instance, state) => {
+		const sql = state.storage.sql;
 		sql.exec(
 			"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
 			"message-sender-test",
@@ -637,8 +637,8 @@ expect(await conflictingDuplicate).toEqual({
   type: "message_duplicate",
   messageId: "message-test-001",
 });
-		const savedMessages = await runInDurableObject(stub, (instance) =>
-			instance.ctx.storage.sql
+		const savedMessages = await runInDurableObject(stub, (_instance, state) =>
+			state.storage.sql
 				.exec(
 					"SELECT seq, sender_uid, text, client_message_id FROM conversation_messages",
 				)
