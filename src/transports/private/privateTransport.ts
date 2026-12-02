@@ -153,6 +153,9 @@ export function createPrivateTransport(
 				authenticated = true;
 				reconnectAttempt = 0;
 				handlers.onStatus({ kind: "authenticated" });
+				// Every successful authentication starts a fresh history sync,
+				// including sockets opened by the reconnect loop.
+				next.send(JSON.stringify({ type: "request_history" }));
 				return;
 			}
 
