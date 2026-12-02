@@ -323,8 +323,8 @@ export class PrivateConversationDO extends DurableObject<Env> {
 							 ORDER BY seq DESC
 							 LIMIT ?`,
 							membership.joined_seq,
-						beforeSeq,
-						limit + 1,
+							beforeSeq,
+							limit + 1,
 						)
 						.toArray();
 					const hasMore = rows.length > limit;
