@@ -8,8 +8,8 @@ import {
 	type PrivateTransportStatus,
 } from "../transports/private/privateTransport.js";
 import {
-	PrivateConversationState,
 	type PrivateConversationSnapshot,
+	PrivateConversationState,
 } from "./privateConversationState.js";
 
 export interface PrivateConversationSessionOptions {
@@ -33,7 +33,9 @@ export interface PrivateConversationSessionSnapshot {
 
 export interface PrivateConversationSession {
 	connect(): void;
-	subscribe(listener: (snapshot: PrivateConversationSessionSnapshot) => void): () => void;
+	subscribe(
+		listener: (snapshot: PrivateConversationSessionSnapshot) => void,
+	): () => void;
 	getSnapshot(): PrivateConversationSessionSnapshot;
 	send(text: string): string | null;
 	loadOlderHistory(): boolean;
