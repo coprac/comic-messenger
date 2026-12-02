@@ -133,6 +133,7 @@ describe("createPrivateConversationSession", () => {
 	it("forwards server errors to the supplied callback", () => {
 		const onError = vi.fn();
 		const setupResult = setup();
+		let handlers: PrivateTransportHandlers | undefined;
 		const session = createPrivateConversationSession({
 			socketUrl: "wss://example.test/private",
 			auth: {
@@ -140,10 +141,13 @@ describe("createPrivateConversationSession", () => {
 				getIdToken: async () => "token",
 			},
 			signal: new AbortController().signal,
-			createTransport: () => setupResult.transport,
+			createTransport: (_url, _auth, nextHandlers) => {
+				handlers = nextHandlers;
+				return setupResult.transport;
+			},
 			onError,
 		});
-		setupResult.receive({ type: "error", code: "invalid", message: "Nope" });
+		handlers?.onMessage({ type: "error", code: "invalid", message: "Nope" });
 		expect(onError).toHaveBeenCalledWith("invalid", "Nope");
 		session.close();
 	});
