@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PrivateServerMessage } from "../src/protocol/privateConversation.js";
 import {
 	createPrivateConversationSession,
 	type PrivateConversationSessionOptions,
 } from "../src/browser/privateConversationSession.js";
+import type { PrivateServerMessage } from "../src/protocol/privateConversation.js";
 import type {
 	PrivateOutgoingMessage,
 	PrivateTransport,
@@ -106,9 +106,9 @@ describe("createPrivateConversationSession", () => {
 		session.send("hello");
 		receive({ type: "message_duplicate", messageId: "client-1" });
 
-		expect(
-			session.getSnapshot().conversation.pending[0]?.status,
-		).toBe("acknowledged");
+		expect(session.getSnapshot().conversation.pending[0]?.status).toBe(
+			"acknowledged",
+		);
 		expect(sent.at(-1)).toEqual({ type: "request_history" });
 
 		receive({
