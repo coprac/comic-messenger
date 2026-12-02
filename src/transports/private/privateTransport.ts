@@ -53,6 +53,7 @@ function parseServerMessage(raw: unknown): PrivateServerMessage | null {
 			type !== "authenticated" &&
 			type !== "message" &&
 			type !== "history" &&
+			type !== "message_duplicate" &&
 			type !== "error"
 		) {
 			return null;
