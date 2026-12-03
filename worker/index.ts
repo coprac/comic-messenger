@@ -337,13 +337,21 @@ export default {
 			}
 
 			const invitationResponseMatch = url.pathname.match(/^\/api\/private\/invitations\/([A-Za-z0-9_-]{1,128})\/respond$/);
-			if (invitationResponseMatch) {
-				return respondToConversationInvitation(request, env, invitationResponseMatch[1]!);
+			if (invitationResponseMatch?.[1]) {
+				return respondToConversationInvitation(
+					request,
+					env,
+					invitationResponseMatch[1],
+				);
 			}
 
 			const invitationCreateMatch = url.pathname.match(/^\/api\/private\/conversations\/([A-Za-z0-9_-]{1,128})\/invitations$/);
-			if (invitationCreateMatch) {
-				return createConversationInvitation(request, env, invitationCreateMatch[1]!);
+			if (invitationCreateMatch?.[1]) {
+				return createConversationInvitation(
+					request,
+					env,
+					invitationCreateMatch[1],
+				);
 			}
 
 			const allowed = resolveRoomAllowlist(env.ROOMS);
