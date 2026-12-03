@@ -277,6 +277,10 @@ export function wirePrivateInvitations(): void {
 				"POST",
 			);
 			activeConversationId = result.conversationId;
+			shareButton.hidden = false;
+			shareLinkOutput.hidden = true;
+			copyShareLink.hidden = true;
+			shareLinkOutput.value = "";
 			conversationInfo.textContent = `Conversation créée : ${result.conversationId}`;
 			const openChat = make(
 				"button",
@@ -364,7 +368,7 @@ export function wirePrivateInvitations(): void {
 	closeButton.addEventListener("click", () => dialog.close());
 
 
-	const inviteToken = location.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/)?.[1];
+	const inviteToken = location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{43})$/)?.[1];
 	if (inviteToken) {
 		const inviteDialog = make("dialog", "private-dialog");
 		inviteDialog.setAttribute("aria-labelledby", "private-link-title");
