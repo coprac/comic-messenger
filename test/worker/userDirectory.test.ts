@@ -364,6 +364,24 @@ describe("private conversation invitations", () => {
 				}),
 			);
 			expect(forbidden.status).toBe(403);
+
+			const created = await SELF.fetch(
+				`https://comic.test/api/private/conversations/${conversationId}/invitations`,
+				authenticated(creatorToken, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ username: "invite_security" }),
+				}),
+			);
+			expect(created.status).toBe(201);
+			const payload = (await created.json()) as { invitation: { id: string } };
+			const stolenResponse = await SELF.fetch(
+				`https://comic.test/api/private/invitations/${payload.invitation.id}/respond`,
+				authenticated(outsiderToken, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ decision: "accepted" }),
+				}),
+			);
+			expect(stolenResponse.status).toBe(404);
 		});
 	});
 
