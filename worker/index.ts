@@ -452,15 +452,15 @@ export default {
 			);
 			return mcp.fetch(request);
 		}
-		const publicInviteMatch = url.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/);
+		const publicInviteMatch = url.pathname.match(/^\/invite\/([A-Za-z0-9_-]{43})$/);
 		if (publicInviteMatch?.[1] && request.method === "GET") {
 			return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 		}
-		const invitePreviewMatch = url.pathname.match(/^\\/api\\/private\\/share-links\\/([A-Za-z0-9_-]{43})$/);
+		const invitePreviewMatch = url.pathname.match(/^\/api\/private\/share-links\/([A-Za-z0-9_-]{43})$/);
 		if (invitePreviewMatch?.[1] && request.method === "GET") {
 			return previewPrivateShareLink(invitePreviewMatch[1], env);
 		}
-		const inviteClaimMatch = url.pathname.match(/^\\/api\\/private\\/share-links\\/([A-Za-z0-9_-]{43})\\/claim$/);
+		const inviteClaimMatch = url.pathname.match(/^\/api\/private\/share-links\/([A-Za-z0-9_-]{43})\/claim$/);
 		if (inviteClaimMatch?.[1]) {
 			return claimPrivateShareLink(request, env, inviteClaimMatch[1]);
 		}
@@ -492,7 +492,7 @@ export default {
 			}
 
 			const shareLinkCreateMatch = url.pathname.match(
-				/^\\/api\\/private\\/conversations\\/([A-Za-z0-9_-]{1,128})\\/share-links$/,
+				/^\/api\/private\/conversations\/([A-Za-z0-9_-]{1,128})\/share-links$/,
 			);
 			if (shareLinkCreateMatch?.[1]) {
 				return createPrivateShareLink(request, env, shareLinkCreateMatch[1]);
