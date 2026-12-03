@@ -7,7 +7,6 @@ import {
 	roomNameFromPath,
 } from "../src/protocol/room.js";
 import { RoomDirectoryDO } from "./directory.js";
-import { UserDirectoryDO } from "./userDirectory.js";
 import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 import { createStudioServer } from "./mcp/server.js";
 import { isProhibited, screeningEnabled } from "./moderation.js";
@@ -15,6 +14,7 @@ import { PrivateConversationDO } from "./private/conversation.js";
 import { stripSvgResponse } from "./render/stripSvg.js";
 import { ChatRoomDO } from "./room.js";
 import { SHORT_LINK_PATH, shortLinkResponse } from "./shortlink.js";
+import { UserDirectoryDO } from "./userDirectory.js";
 
 export { ChatRoomDO, PrivateConversationDO, RoomDirectoryDO, UserDirectoryDO };
 
@@ -87,7 +87,10 @@ async function userProfile(request: Request, env: Env): Promise<Response> {
 	const directory = env.USER_DIRECTORY.getByName("users");
 	if (request.method === "POST") {
 		if (!identity.email || identity.emailVerified !== true) {
-			return Response.json({ error: "a verified Google email is required" }, { status: 403 });
+			return Response.json(
+				{ error: "a verified Google email is required" },
+				{ status: 403 },
+			);
 		}
 		let body: { username?: unknown };
 		try {
@@ -95,13 +98,21 @@ async function userProfile(request: Request, env: Env): Promise<Response> {
 		} catch {
 			return Response.json({ error: "invalid json" }, { status: 400 });
 		}
-		if (typeof body !== "object" || body === null || typeof body.username !== "string") {
+		if (
+			typeof body !== "object" ||
+			body === null ||
+			typeof body.username !== "string"
+		) {
 			return Response.json({ error: "username is required" }, { status: 400 });
 		}
 		return directory.fetch("https://users.internal/internal/register", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ uid: identity.uid, email: identity.email, username: body.username }),
+			body: JSON.stringify({
+				uid: identity.uid,
+				email: identity.email,
+				username: body.username,
+			}),
 		});
 	}
 	if (request.method === "GET") {
@@ -201,7 +212,8 @@ export default {
 			if (url.pathname === "/api/moderate") return moderate(request, env);
 
 			if (url.pathname === "/api/profile") return userProfile(request, env);
-			if (url.pathname === "/api/users/search") return searchUsers(request, env);
+			if (url.pathname === "/api/users/search")
+				return searchUsers(request, env);
 
 			if (url.pathname === "/api/private/conversations") {
 				return createPrivateConversation(request, env);
