@@ -7,6 +7,7 @@ import {
 	roomNameFromPath,
 } from "../src/protocol/room.js";
 import { RoomDirectoryDO } from "./directory.js";
+import { UserDirectoryDO } from "./userDirectory.js";
 import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 import { createStudioServer } from "./mcp/server.js";
 import { isProhibited, screeningEnabled } from "./moderation.js";
@@ -15,7 +16,7 @@ import { stripSvgResponse } from "./render/stripSvg.js";
 import { ChatRoomDO } from "./room.js";
 import { SHORT_LINK_PATH, shortLinkResponse } from "./shortlink.js";
 
-export { ChatRoomDO, PrivateConversationDO, RoomDirectoryDO };
+export { ChatRoomDO, PrivateConversationDO, RoomDirectoryDO, UserDirectoryDO };
 
 const MAX_SCREEN_TEXTS = 200;
 const MAX_SCREEN_CHARS = 2000;
@@ -65,6 +66,63 @@ async function createPrivateConversation(
 	}
 
 	return Response.json({ conversationId }, { status: 201 });
+}
+
+async function authenticatedIdentity(request: Request) {
+	const authorization = request.headers.get("Authorization");
+	const token = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim();
+	if (!token || token.length > 12_000) return null;
+	try {
+		return await verifyFirebaseIdToken(token);
+	} catch {
+		return null;
+	}
+}
+
+async function userProfile(request: Request, env: Env): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	const directory = env.USER_DIRECTORY.getByName("users");
+	if (request.method === "POST") {
+		if (!identity.email || identity.emailVerified !== true) {
+			return Response.json({ error: "a verified Google email is required" }, { status: 403 });
+		}
+		let body: { username?: unknown };
+		try {
+			body = (await request.json()) as { username?: unknown };
+		} catch {
+			return Response.json({ error: "invalid json" }, { status: 400 });
+		}
+		if (typeof body.username !== "string") {
+			return Response.json({ error: "username is required" }, { status: 400 });
+		}
+		return directory.fetch("https://users.internal/internal/register", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ uid: identity.uid, email: identity.email, username: body.username }),
+		});
+	}
+	if (request.method === "GET") {
+		return directory.fetch(`https://users.internal/internal/profile?uid=${encodeURIComponent(identity.uid)}`);
+	}
+	return Response.json({ error: "method not allowed" }, { status: 405 });
+}
+
+async function searchUsers(request: Request, env: Env): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+	const query = new URL(request.url).searchParams.get("q") ?? "";
+	const target = new URL("https://users.internal/internal/search");
+	target.searchParams.set("query", query);
+	const response = await env.USER_DIRECTORY.getByName("users").fetch(target);
+	if (!response.ok) return response;
+	const result = (await response.json()) as { user: { uid: string; username: string } | null };
+	return Response.json({
+		user: result.user && result.user.uid !== identity.uid
+			? { username: result.user.username }
+			: null,
+	});
 }
 
 // the studio's profanity screen; the wordlist stays here so it never ships to a browser
@@ -130,6 +188,9 @@ export default {
 		}
 		if (url.pathname.startsWith("/api/")) {
 			if (url.pathname === "/api/moderate") return moderate(request, env);
+
+			if (url.pathname === "/api/profile") return userProfile(request, env);
+			if (url.pathname === "/api/users/search") return searchUsers(request, env);
 
 			if (url.pathname === "/api/private/conversations") {
 				return createPrivateConversation(request, env);
