@@ -19,6 +19,8 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 
 export interface FirebaseIdentity {
 	uid: string;
+	email?: string;
+	emailVerified?: boolean;
 }
 
 export async function verifyFirebaseIdToken(
@@ -58,5 +60,11 @@ export async function verifyFirebaseIdToken(
 		throw new Error("Invalid Firebase authentication time");
 	}
 
-	return { uid: payload.sub };
+	return {
+		uid: payload.sub,
+		...(typeof payload.email === "string" ? { email: payload.email } : {}),
+		...(typeof payload.email_verified === "boolean"
+			? { emailVerified: payload.email_verified }
+			: {}),
+	};
 }
