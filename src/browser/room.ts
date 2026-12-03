@@ -14,6 +14,7 @@ import {
 	wireSidebarResize,
 } from "./layout.js";
 import { wireNotifyBell } from "./notify.js";
+import { wirePrivateInvitations } from "./privateInvitations.js";
 import {
 	BACKDROP_PACK,
 	backdropSortKey,
@@ -271,6 +272,7 @@ async function main(): Promise<void> {
 	});
 	const tabBadge = wireTabUnreadBadge();
 	const notifyBell = wireNotifyBell();
+	wirePrivateInvitations();
 	// keep the push worker fresh for returning subscribers; everyone else gets one lazily at first bell use
 	if ("serviceWorker" in navigator && loadNotifyRooms().length > 0)
 		void navigator.serviceWorker.register("/sw.js").catch(() => {
