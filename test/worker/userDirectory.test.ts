@@ -11,12 +11,16 @@ interface TestIdentity {
 	emailVerified?: boolean;
 }
 
+// jose caches the Firebase JWKS by URL; keep one test key stable across cases.
+const TEST_KID = "comic-messenger-user-directory-tests";
+const TEST_KEY_PAIR = generateKeyPair("RS256");
+
 async function withFirebaseAuth(
 	run: (tokenFor: (identity: TestIdentity) => Promise<string>) => Promise<void>,
 ): Promise<void> {
-	const { publicKey, privateKey } = await generateKeyPair("RS256");
+	const { publicKey, privateKey } = await TEST_KEY_PAIR;
 	const jwk = await exportJWK(publicKey);
-	const kid = `comic-messenger-users-${crypto.randomUUID()}`;
+	const kid = TEST_KID;
 	const originalFetch = globalThis.fetch;
 
 	vi.stubGlobal(
