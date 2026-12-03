@@ -1479,7 +1479,6 @@ body:not(.modern-tweaks) .background-picker-grid {
 	}
 }
 
-
 /* Private conversation transcript */
 .private-chat-dialog {
 	width: min(42rem, calc(100vw - 1rem));
