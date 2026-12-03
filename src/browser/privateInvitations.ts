@@ -1,4 +1,5 @@
 import { getFirebaseIdToken, onUserChanged } from "./auth.js";
+import { createPrivateConversationUI } from "./privateConversationUI.js";
 
 interface Profile {
 	username: string;
@@ -40,6 +41,7 @@ function make<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function wirePrivateInvitations(): void {
+	const openPrivateConversation = createPrivateConversationUI();
 	const actions = document.querySelector(".titlebar-actions");
 	if (!actions) return;
 
@@ -153,8 +155,12 @@ export function wirePrivateInvitations(): void {
 						try {
 							await api(`/api/private/invitations/${encodeURIComponent(invitation.id)}/respond`, "POST", { decision });
 							if (decision === "accepted") {
-								conversationInfo.textContent = `Conversation rejointe. Identifiant : ${invitation.conversationId}`;
-								showMessage("Invitation acceptée. Vous êtes membre de la conversation.");
+								conversationInfo.textContent = `Conversation rejointe : ${invitation.conversationId}`;
+							showMessage("Invitation acceptée. Vous êtes membre de la conversation.");
+							const openChat = make("button", "private-primary", "Ouvrir la conversation");
+							openChat.type = "button";
+							openChat.addEventListener("click", () => openPrivateConversation(invitation.conversationId));
+							conversationInfo.replaceChildren(document.createTextNode(`Conversation rejointe : ${invitation.conversationId} `), openChat);
 							} else {
 								showMessage("Invitation refusée.");
 							}
@@ -197,6 +203,10 @@ export function wirePrivateInvitations(): void {
 			const result = await api<{ conversationId: string }>("/api/private/conversations", "POST");
 			activeConversationId = result.conversationId;
 			conversationInfo.textContent = `Conversation créée : ${result.conversationId}`;
+			const openChat = make("button", "private-primary", "Ouvrir la conversation");
+			openChat.type = "button";
+			openChat.addEventListener("click", () => openPrivateConversation(result.conversationId));
+			conversationInfo.append(" ", openChat);
 			inviteForm.hidden = false;
 			inviteUsername.focus();
 			showMessage("Conversation créée. Invitez une personne avec son @username.");
