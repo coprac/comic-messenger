@@ -51,10 +51,12 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			if (!uid) {
 				return Response.json({ error: "Missing user ID" }, { status: 400 });
 			}
-			const profile = this.ctx.storage.sql.exec<{
-				uid: string;
-				username: string;
-			}>("SELECT uid, username FROM user_profiles WHERE uid = ?", uid).toArray()[0];
+			const profile = this.ctx.storage.sql
+				.exec<{
+					uid: string;
+					username: string;
+				}>("SELECT uid, username FROM user_profiles WHERE uid = ?", uid)
+				.toArray()[0];
 			return profile
 				? Response.json({ profile })
 				: Response.json({ error: "Profile not found" }, { status: 404 });
@@ -133,16 +135,18 @@ export class UserDirectoryDO extends DurableObject<Env> {
 
 		const normalized = query.replace(/^@/, "").toLowerCase();
 		const byEmail = normalizeEmail(query);
-		const profile = this.ctx.storage.sql.exec<{
-			uid: string;
-			username: string;
-		}>(
-			`SELECT uid, username FROM user_profiles
-			 WHERE email = ? OR username = ?
-			 LIMIT 1`,
-			byEmail,
-			normalized,
-		).toArray()[0];
+		const profile = this.ctx.storage.sql
+			.exec<{
+				uid: string;
+				username: string;
+			}>(
+				`SELECT uid, username FROM user_profiles
+				 WHERE email = ? OR username = ?
+				 LIMIT 1`,
+				byEmail,
+				normalized,
+			)
+			.toArray()[0];
 
 		return Response.json({ user: profile ?? null });
 	}
