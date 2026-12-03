@@ -79,7 +79,7 @@ describe("private conversation share links", () => {
 				`https://comic.test/api/private/conversations/not-a-member/share-links`,
 				authenticated(recipientToken, { method: "POST" }),
 			);
-			expect(unauthorized.status).toBe(404);
+			expect(unauthorized.status).toBe(403);
 
 			const createResponse = await SELF.fetch(
 				`https://comic.test/api/private/conversations/${conversationId}/share-links`,
