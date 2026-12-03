@@ -156,8 +156,7 @@ export function createPrivateConversationUI(): (
 	});
 	historyButton.addEventListener("click", () => {
 		if (session && !session.loadOlderHistory())
-			status.textContent =
-				"Impossible de charger l’historique pour le moment.";
+			status.textContent = "Impossible de charger l’historique pour le moment.";
 	});
 	close.addEventListener("click", () => dialog.close());
 	dialog.addEventListener("close", cleanup);
