@@ -1,0 +1,241 @@
+import { getFirebaseIdToken, onUserChanged } from "./auth.js";
+
+interface Profile {
+	username: string;
+}
+
+interface Invitation {
+	id: string;
+	conversationId: string;
+	fromUsername: string;
+	status: string;
+	createdAt: number;
+}
+
+async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+	const token = await getFirebaseIdToken();
+	if (!token) throw new Error("Connectez-vous avec Google pour utiliser les conversations privées.");
+	const response = await fetch(path, {
+		method,
+		headers: {
+			Authorization: `Bearer ${token}`,
+			...(body === undefined ? {} : { "Content-Type": "application/json" }),
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+	const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
+	if (!response.ok) throw new Error(payload.error ?? `Erreur serveur (${response.status})`);
+	return payload;
+}
+
+function make<K extends keyof HTMLElementTagNameMap>(
+	tag: K,
+	className?: string,
+	text?: string,
+): HTMLElementTagNameMap[K] {
+	const node = document.createElement(tag);
+	if (className) node.className = className;
+	if (text !== undefined) node.textContent = text;
+	return node;
+}
+
+export function wirePrivateInvitations(): void {
+	const actions = document.querySelector(".titlebar-actions");
+	if (!actions) return;
+
+	const openButton = make("button", "titlebar-button", "Privé");
+	openButton.type = "button";
+	openButton.hidden = true;
+	openButton.setAttribute("aria-haspopup", "dialog");
+	actions.prepend(openButton);
+
+	const dialog = make("dialog", "private-dialog");
+	dialog.setAttribute("aria-labelledby", "private-dialog-title");
+	const header = make("header", "dialog-titlebar", "Conversations privées");
+	header.id = "private-dialog-title";
+	const content = make("div", "private-dialog-content");
+	const status = make("p", "private-status");
+	status.setAttribute("role", "status");
+	const profileSection = make("section", "private-section");
+	const profileTitle = make("h2", undefined, "Votre identifiant public");
+	const profileHelp = make("p", "private-help", "Choisissez un identifiant unique. Il sera visible par les personnes que vous invitez ; votre adresse Google reste privée.");
+	const profileForm = make("form", "private-inline-form");
+	const username = make("input");
+	username.type = "text";
+	username.placeholder = "@username";
+	username.autocomplete = "username";
+	username.minLength = 3;
+	username.maxLength = 21;
+	username.required = true;
+	username.setAttribute("aria-label", "Identifiant public");
+	const saveProfile = make("button", undefined, "Enregistrer");
+	saveProfile.type = "submit";
+	profileForm.append(username, saveProfile);
+	profileSection.append(profileTitle, profileHelp, profileForm);
+
+	const createSection = make("section", "private-section");
+	createSection.append(make("h2", undefined, "Nouvelle conversation"));
+	const createButton = make("button", "private-primary", "Créer une conversation");
+	createButton.type = "button";
+	const conversationInfo = make("p", "private-help");
+	const inviteForm = make("form", "private-inline-form");
+	const inviteUsername = make("input");
+	inviteUsername.type = "text";
+	inviteUsername.placeholder = "@username";
+	inviteUsername.autocomplete = "off";
+	inviteUsername.required = true;
+	inviteUsername.setAttribute("aria-label", "Identifiant de la personne à inviter");
+	const inviteButton = make("button", undefined, "Inviter");
+	inviteButton.type = "submit";
+	inviteForm.append(inviteUsername, inviteButton);
+	inviteForm.hidden = true;
+	createSection.append(createButton, conversationInfo, inviteForm);
+
+	const inboxSection = make("section", "private-section");
+	inboxSection.append(make("h2", undefined, "Invitations reçues"));
+	const inbox = make("div", "private-inbox");
+	const refreshButton = make("button", "private-secondary", "Actualiser");
+	refreshButton.type = "button";
+	inboxSection.append(refreshButton, inbox);
+
+	const closeRow = make("div", "private-dialog-actions");
+	const closeButton = make("button", "private-secondary", "Fermer");
+	closeButton.type = "button";
+	closeRow.append(closeButton);
+	content.append(status, profileSection, createSection, inboxSection, closeRow);
+	dialog.append(header, content);
+	document.body.append(dialog);
+
+	let activeConversationId: string | null = null;
+	let currentProfile: Profile | null = null;
+
+	const showError = (error: unknown): void => {
+		status.textContent = error instanceof Error ? error.message : String(error);
+		status.dataset.kind = "error";
+	};
+	const showMessage = (message: string): void => {
+		status.textContent = message;
+		status.dataset.kind = "success";
+	};
+
+	const loadProfile = async (): Promise<void> => {
+		const result = await api<{ profile?: Profile }>("/api/profile");
+		currentProfile = result.profile ?? null;
+		username.value = currentProfile?.username ?? "";
+		profileHelp.textContent = currentProfile
+			? `Votre identifiant public est @${currentProfile.username}.`
+			: "Choisissez un identifiant unique. Votre adresse Google reste privée.";
+	};
+
+	const loadInbox = async (): Promise<void> => {
+		inbox.replaceChildren(make("p", "private-help", "Chargement…"));
+		try {
+			const result = await api<{ invitations: Invitation[] }>("/api/private/invitations");
+			inbox.replaceChildren();
+			if (result.invitations.length === 0) {
+				inbox.append(make("p", "private-help", "Aucune invitation en attente."));
+				return;
+			}
+			for (const invitation of result.invitations) {
+				const item = make("article", "private-invitation");
+				const description = make("p", undefined, `@ ${invitation.fromUsername} vous invite à rejoindre une conversation.`);
+				const controls = make("div", "private-invitation-actions");
+				for (const decision of ["accepted", "declined"] as const) {
+					const button = make("button", decision === "accepted" ? "private-primary" : "private-secondary", decision === "accepted" ? "Accepter" : "Refuser");
+					button.type = "button";
+					button.addEventListener("click", async () => {
+						button.disabled = true;
+						try {
+							await api(`/api/private/invitations/${encodeURIComponent(invitation.id)}/respond`, "POST", { decision });
+							if (decision === "accepted") {
+								conversationInfo.textContent = `Conversation rejointe. Identifiant : ${invitation.conversationId}`;
+								showMessage("Invitation acceptée. Vous êtes membre de la conversation.");
+							} else {
+								showMessage("Invitation refusée.");
+							}
+							await loadInbox();
+						} catch (error) {
+							button.disabled = false;
+							showError(error);
+						}
+					});
+					controls.append(button);
+				}
+				item.append(description, controls);
+				inbox.append(item);
+			}
+		} catch (error) {
+			inbox.replaceChildren(make("p", "private-help", error instanceof Error ? error.message : String(error)));
+		}
+	};
+
+	profileForm.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		saveProfile.disabled = true;
+		try {
+			const result = await api<{ profile: Profile }>("/api/profile", "POST", { username: username.value.trim() });
+			currentProfile = result.profile;
+			username.value = result.profile.username;
+			profileHelp.textContent = `Votre identifiant public est @${result.profile.username}.`;
+			showMessage("Identifiant enregistré.");
+		} catch (error) {
+			showError(error);
+		} finally {
+			saveProfile.disabled = false;
+		}
+	});
+
+	createButton.addEventListener("click", async () => {
+		createButton.disabled = true;
+		try {
+			if (!currentProfile) throw new Error("Enregistrez d'abord votre identifiant public.");
+			const result = await api<{ conversationId: string }>("/api/private/conversations", "POST");
+			activeConversationId = result.conversationId;
+			conversationInfo.textContent = `Conversation créée : ${result.conversationId}`;
+			inviteForm.hidden = false;
+			inviteUsername.focus();
+			showMessage("Conversation créée. Invitez une personne avec son @username.");
+		} catch (error) {
+			showError(error);
+		} finally {
+			createButton.disabled = false;
+		}
+	});
+
+	inviteForm.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		if (!activeConversationId) return;
+		inviteButton.disabled = true;
+		try {
+			await api(`/api/private/conversations/${encodeURIComponent(activeConversationId)}/invitations`, "POST", { username: inviteUsername.value.trim() });
+			showMessage(`Invitation envoyée à ${inviteUsername.value.trim()}.`);
+			inviteUsername.value = "";
+		} catch (error) {
+			showError(error);
+		} finally {
+			inviteButton.disabled = false;
+		}
+	});
+
+	refreshButton.addEventListener("click", () => void loadInbox());
+	openButton.addEventListener("click", async () => {
+		status.textContent = "";
+		dialog.showModal();
+		try {
+			await loadProfile();
+			await loadInbox();
+		} catch (error) {
+			showError(error);
+		}
+	});
+	closeButton.addEventListener("click", () => dialog.close());
+
+	onUserChanged((user) => {
+		openButton.hidden = !user;
+		if (!user) {
+			currentProfile = null;
+			activeConversationId = null;
+			return;
+		}
+	});
+}
