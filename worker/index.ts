@@ -70,7 +70,7 @@ async function createPrivateConversation(
 
 async function authenticatedIdentity(request: Request) {
 	const authorization = request.headers.get("Authorization");
-	const token = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim();
+	const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
 	if (!token || token.length > 12_000) return null;
 	try {
 		return await verifyFirebaseIdToken(token);
