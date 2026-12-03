@@ -1,4 +1,4 @@
-import { getFirebaseIdToken, onUserChanged } from "./auth.js";
+import { getFirebaseIdToken, onUserChanged, signInWithGoogle } from "./auth.js";
 import { createPrivateConversationUI } from "./privateConversationUI.js";
 
 interface Profile {
@@ -97,6 +97,18 @@ export function wirePrivateInvitations(): void {
 		"Créer une conversation",
 	);
 	createButton.type = "button";
+	const shareButton = make("button", "private-secondary", "Créer un lien de partage");
+	shareButton.type = "button";
+	shareButton.hidden = true;
+	const shareLinkOutput = make("input");
+	shareLinkOutput.type = "url";
+	shareLinkOutput.readOnly = true;
+	shareLinkOutput.placeholder = "Le lien de partage apparaîtra ici";
+	shareLinkOutput.setAttribute("aria-label", "Lien d'invitation à la conversation");
+	shareLinkOutput.hidden = true;
+	const copyShareLink = make("button", "private-secondary", "Copier le lien");
+	copyShareLink.type = "button";
+	copyShareLink.hidden = true;
 	const conversationInfo = make("p", "private-help");
 	const inviteForm = make("form", "private-inline-form");
 	const inviteUsername = make("input");
@@ -112,7 +124,7 @@ export function wirePrivateInvitations(): void {
 	inviteButton.type = "submit";
 	inviteForm.append(inviteUsername, inviteButton);
 	inviteForm.hidden = true;
-	createSection.append(createButton, conversationInfo, inviteForm);
+	createSection.append(createButton, conversationInfo, shareButton, shareLinkOutput, copyShareLink, inviteForm);
 
 	const inboxSection = make("section", "private-section");
 	inboxSection.append(make("h2", undefined, "Invitations reçues"));
@@ -288,6 +300,37 @@ export function wirePrivateInvitations(): void {
 		}
 	});
 
+
+	shareButton.addEventListener("click", async () => {
+		if (!activeConversationId) return;
+		shareButton.disabled = true;
+		try {
+			const result = await api<{ url: string; expiresAt: number }>(
+				`/api/private/conversations/${encodeURIComponent(activeConversationId)}/share-links`,
+				"POST",
+			);
+			shareLinkOutput.value = result.url;
+			shareLinkOutput.hidden = false;
+			copyShareLink.hidden = false;
+			showMessage(`Lien créé. Il expire le ${new Date(result.expiresAt).toLocaleString()} et ne peut être utilisé qu'une fois.`);
+		} catch (error) {
+			showError(error);
+		} finally {
+			shareButton.disabled = false;
+		}
+	});
+	copyShareLink.addEventListener("click", async () => {
+		if (!shareLinkOutput.value) return;
+		try {
+			await navigator.clipboard.writeText(shareLinkOutput.value);
+			showMessage("Lien copié dans le presse-papiers.");
+		} catch {
+			shareLinkOutput.focus();
+			shareLinkOutput.select();
+			showMessage("Sélectionnez le lien pour le copier.");
+		}
+	});
+
 	inviteForm.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		if (!activeConversationId) return;
@@ -319,6 +362,59 @@ export function wirePrivateInvitations(): void {
 		await loadInbox();
 	});
 	closeButton.addEventListener("click", () => dialog.close());
+
+
+	const inviteToken = location.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/)?.[1];
+	if (inviteToken) {
+		const inviteDialog = make("dialog", "private-dialog");
+		inviteDialog.setAttribute("aria-labelledby", "private-link-title");
+		const inviteTitle = make("header", "dialog-titlebar", "Invitation à une conversation privée");
+		inviteTitle.id = "private-link-title";
+		const inviteStatus = make("p", "private-status", "Vérification du lien…");
+		inviteStatus.setAttribute("role", "status");
+		const acceptInvite = make("button", "private-primary", "Rejoindre la conversation");
+		acceptInvite.type = "button";
+		acceptInvite.disabled = true;
+		const inviteClose = make("button", "private-secondary", "Fermer");
+		inviteClose.type = "button";
+		inviteClose.addEventListener("click", () => inviteDialog.close());
+		inviteDialog.append(inviteTitle, inviteStatus, acceptInvite, inviteClose);
+		document.body.append(inviteDialog);
+		inviteDialog.showModal();
+		let linkIsValid = false;
+		void fetch(`/api/private/share-links/${inviteToken}`).then(async (response) => {
+			const payload = (await response.json().catch(() => ({}))) as { valid?: boolean; fromUsername?: string | null; error?: string };
+			if (!response.ok || !payload.valid) throw new Error(payload.error ?? "Ce lien n'est plus disponible.");
+			linkIsValid = true;
+			inviteStatus.textContent = payload.fromUsername
+				? `@ ${payload.fromUsername} vous invite à rejoindre une conversation privée.`
+				: "Vous êtes invité à rejoindre une conversation privée.";
+			acceptInvite.disabled = false;
+		}).catch((error: unknown) => {
+			inviteStatus.textContent = error instanceof Error ? error.message : String(error);
+		});
+		acceptInvite.addEventListener("click", async () => {
+			acceptInvite.disabled = true;
+			try {
+				if (!await getFirebaseIdToken()) await signInWithGoogle();
+				const result = await api<{ conversationId: string }>(
+					`/api/private/share-links/${inviteToken}/claim`,
+					"POST",
+				);
+				inviteStatus.textContent = "Vous avez rejoint la conversation. Vous pouvez maintenant l'ouvrir.";
+				const openChat = make("button", "private-primary", "Ouvrir la conversation");
+				openChat.type = "button";
+				openChat.addEventListener("click", () => {
+					inviteDialog.close();
+					openPrivateConversation(result.conversationId);
+				});
+				inviteDialog.append(openChat);
+			} catch (error) {
+				inviteStatus.textContent = error instanceof Error ? error.message : String(error);
+				acceptInvite.disabled = !linkIsValid;
+			}
+		});
+	}
 
 	onUserChanged((user) => {
 		openButton.hidden = !user;
