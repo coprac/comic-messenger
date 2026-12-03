@@ -50,6 +50,8 @@ export function createPrivateConversationUI(): (
 		null;
 	let unsubscribe: (() => void) | null = null;
 	let currentUserId = "";
+	let historyLoadingBeforeSeq: number | null = null;
+	let previousFirstSeq: number | undefined;
 
 	const cleanup = (): void => {
 		unsubscribe?.();
@@ -58,11 +60,19 @@ export function createPrivateConversationUI(): (
 		session = null;
 		controller?.abort();
 		controller = null;
+		historyLoadingBeforeSeq = null;
+		historyButton.disabled = false;
+		previousFirstSeq = undefined;
 	};
 
 	const render = (): void => {
 		if (!session) return;
 		const snapshot = session.getSnapshot();
+		const previousScrollHeight = transcript.scrollHeight;
+		const previousScrollTop = transcript.scrollTop;
+		const wasAtBottom =
+			transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48;
+		const firstSeq = snapshot.conversation.messages[0]?.seq;
 		status.textContent =
 			snapshot.status.kind === "authenticated"
 				? "Connecté"
@@ -72,6 +82,15 @@ export function createPrivateConversationUI(): (
 						? "Reconnexion…"
 						: "Connexion…";
 		historyButton.hidden = !snapshot.conversation.hasMoreHistory;
+		if (
+			historyLoadingBeforeSeq !== null &&
+			(snapshot.conversation.beforeSeq !== historyLoadingBeforeSeq ||
+				!snapshot.conversation.hasMoreHistory)
+		) {
+			historyLoadingBeforeSeq = null;
+			historyButton.disabled = false;
+			historyButton.textContent = "Charger les anciens messages";
+		}
 		const fragment = document.createDocumentFragment();
 		for (const message of snapshot.conversation.messages) {
 			const item = node(
@@ -107,7 +126,18 @@ export function createPrivateConversationUI(): (
 			fragment.append(item);
 		}
 		transcript.replaceChildren(fragment);
-		transcript.scrollTop = transcript.scrollHeight;
+		if (wasAtBottom) {
+			transcript.scrollTop = transcript.scrollHeight;
+		} else if (
+			previousFirstSeq !== undefined &&
+			firstSeq !== undefined &&
+			firstSeq < previousFirstSeq
+		) {
+			// Keep the same visible message in place when older history is prepended.
+			transcript.scrollTop =
+				previousScrollTop + transcript.scrollHeight - previousScrollHeight;
+		}
+		previousFirstSeq = firstSeq;
 	};
 
 	const open = async (conversationId: string): Promise<void> => {
@@ -115,6 +145,10 @@ export function createPrivateConversationUI(): (
 		const activeController = new AbortController();
 		controller = activeController;
 		transcript.replaceChildren();
+		historyButton.disabled = false;
+		historyButton.textContent = "Charger les anciens messages";
+		historyLoadingBeforeSeq = null;
+		previousFirstSeq = undefined;
 		input.value = "";
 		status.textContent = "Connexion…";
 		if (!dialog.open) dialog.showModal();
@@ -158,8 +192,15 @@ export function createPrivateConversationUI(): (
 		input.focus();
 	});
 	historyButton.addEventListener("click", () => {
-		if (session && !session.loadOlderHistory())
+		if (!session || historyButton.disabled) return;
+		const beforeSeq = session.getSnapshot().conversation.beforeSeq;
+		if (beforeSeq === undefined || !session.loadOlderHistory()) {
 			status.textContent = "Impossible de charger l’historique pour le moment.";
+			return;
+		}
+		historyLoadingBeforeSeq = beforeSeq;
+		historyButton.disabled = true;
+		historyButton.textContent = "Chargement…";
 	});
 	close.addEventListener("click", () => dialog.close());
 	dialog.addEventListener("close", cleanup);
