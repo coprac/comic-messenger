@@ -153,6 +153,14 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			return this.createConversation(request);
 		}
 
+		if (url.pathname === "/internal/invitations/authorize" && request.method === "POST") {
+			return this.authorizeInvitation(request);
+		}
+
+		if (url.pathname === "/internal/members/join" && request.method === "POST") {
+			return this.joinMember(request);
+		}
+
 		if (url.pathname !== "/websocket") {
 			return new Response("Not found", { status: 404 });
 		}
@@ -231,6 +239,68 @@ export class PrivateConversationDO extends DurableObject<Env> {
 		});
 
 		return Response.json({ created: true }, { status: 201 });
+	}
+
+	private async authorizeInvitation(request: Request): Promise<Response> {
+		let body: { inviterUid?: unknown; inviteeUid?: unknown };
+		try {
+			body = (await request.json()) as typeof body;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+		if (
+			typeof body.inviterUid !== "string" ||
+			body.inviterUid.length === 0 ||
+			typeof body.inviteeUid !== "string" ||
+			body.inviteeUid.length === 0
+		) {
+			return Response.json({ error: "Invalid invitation" }, { status: 400 });
+		}
+		const sql = this.ctx.storage.sql;
+		const conversation = sql.exec("SELECT id FROM private_conversation WHERE id = 1").toArray()[0];
+		if (!conversation) return Response.json({ error: "Conversation not found" }, { status: 404 });
+		const inviter = sql.exec(
+			"SELECT id FROM conversation_members WHERE uid = ? AND left_seq IS NULL LIMIT 1",
+			body.inviterUid,
+		).toArray()[0];
+		if (!inviter) return Response.json({ error: "Not a conversation member" }, { status: 403 });
+		const invitee = sql.exec(
+			"SELECT id FROM conversation_members WHERE uid = ? AND left_seq IS NULL LIMIT 1",
+			body.inviteeUid,
+		).toArray()[0];
+		if (invitee) return Response.json({ error: "User is already a member" }, { status: 409 });
+		return Response.json({ authorized: true });
+	}
+
+	private async joinMember(request: Request): Promise<Response> {
+		let body: { uid?: unknown };
+		try {
+			body = (await request.json()) as typeof body;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+		if (typeof body.uid !== "string" || body.uid.length === 0 || body.uid.length > 128) {
+			return Response.json({ error: "Invalid user" }, { status: 400 });
+		}
+		const sql = this.ctx.storage.sql;
+		const conversation = sql.exec("SELECT id FROM private_conversation WHERE id = 1").toArray()[0];
+		if (!conversation) return Response.json({ error: "Conversation not found" }, { status: 404 });
+		const existing = sql.exec(
+			"SELECT id FROM conversation_members WHERE uid = ? AND left_seq IS NULL LIMIT 1",
+			body.uid,
+		).toArray()[0];
+		if (existing) return Response.json({ joined: true, alreadyMember: true });
+		const joinedAt = Date.now();
+		const joinedSeq = sql.exec<{ seq: number }>(
+			"SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_messages",
+		).one().seq;
+		sql.exec(
+			"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'member', ?, ?)",
+			body.uid,
+			joinedSeq,
+			joinedAt,
+		);
+		return Response.json({ joined: true, joinedSeq }, { status: 201 });
 	}
 
 	async alarm(): Promise<void> {
