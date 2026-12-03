@@ -199,15 +199,25 @@ describe("user profiles and directory", () => {
 	it("searches by exact username or email without exposing email or UID", async () => {
 		await withFirebaseAuth(async (tokenFor) => {
 			const ownerToken = await tokenFor({
-				uid: "directory-owner",
-				email: "owner@example.com",
+				uid: "directory-owner-search-test",
+				email: "directory-owner-search@example.com",
 				emailVerified: true,
 			});
 			const recipientToken = await tokenFor({
-				uid: "directory-recipient",
-				email: "recipient@example.com",
+				uid: "directory-recipient-search-test",
+				email: "directory-recipient-search@example.com",
 				emailVerified: true,
 			});
+			const ownerRegistration = await SELF.fetch(
+				"https://comic.test/api/profile",
+				authenticated(ownerToken, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ username: "directory_owner" }),
+				}),
+			);
+			expect(ownerRegistration.status).toBe(200);
+
 			const register = await SELF.fetch(
 				"https://comic.test/api/profile",
 				authenticated(recipientToken, {
@@ -228,7 +238,7 @@ describe("user profiles and directory", () => {
 			});
 
 			const byEmail = await SELF.fetch(
-				"https://comic.test/api/users/search?q=RECIPIENT%40EXAMPLE.COM",
+				"https://comic.test/api/users/search?q=DIRECTORY-RECIPIENT-SEARCH%40EXAMPLE.COM",
 				authenticated(ownerToken),
 			);
 			expect(byEmail.status).toBe(200);
@@ -237,7 +247,7 @@ describe("user profiles and directory", () => {
 			});
 
 			const ownProfile = await SELF.fetch(
-				"https://comic.test/api/users/search?q=owner%40example.com",
+				"https://comic.test/api/users/search?q=directory-owner-search%40example.com",
 				authenticated(ownerToken),
 			);
 			expect(await ownProfile.json()).toEqual({ user: null });
