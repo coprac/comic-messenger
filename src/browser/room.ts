@@ -14,13 +14,13 @@ import {
 	wireSidebarResize,
 } from "./layout.js";
 import { wireNotifyBell } from "./notify.js";
-import { wirePrivateInvitations } from "./privateInvitations.js";
 import {
 	BACKDROP_PACK,
 	backdropSortKey,
 	buildBackgroundTile,
 	buildCharacterTile,
 } from "./pickerTiles.js";
+import { wirePrivateInvitations } from "./privateInvitations.js";
 import { setDesiredRoom, wireRoomList } from "./roomDirectory.js";
 import {
 	joinRoom,
