@@ -206,9 +206,22 @@ async function conversationInvitationInbox(request: Request, env: Env): Promise<
 	const response = await env.USER_DIRECTORY.getByName("users").fetch(url);
 	if (!response.ok) return response;
 	const result = (await response.json()) as { invitations: Array<{ id: string; conversationId: string; fromUid: string; status: string; createdAt: number }> };
-	return Response.json({
-		invitations: result.invitations.map(({ id, conversationId, status, createdAt }) => ({ id, conversationId, status, createdAt })),
-	});
+	const invitations = await Promise.all(result.invitations.map(async (invitation) => {
+		const profileUrl = new URL("https://users.internal/internal/profile");
+		profileUrl.searchParams.set("uid", invitation.fromUid);
+		const profileResponse = await env.USER_DIRECTORY.getByName("users").fetch(profileUrl);
+		const profile = profileResponse.ok
+			? (await profileResponse.json()) as { profile: { username: string } }
+			: null;
+		return {
+			id: invitation.id,
+			conversationId: invitation.conversationId,
+			fromUsername: profile?.profile.username ?? "unknown",
+			status: invitation.status,
+			createdAt: invitation.createdAt,
+		};
+	}));
+	return Response.json({ invitations });
 }
 
 async function respondToConversationInvitation(request: Request, env: Env, invitationId: string): Promise<Response> {
