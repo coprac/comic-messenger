@@ -331,7 +331,7 @@ function createShareToken(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(32));
 	let binary = "";
 	for (const byte of bytes) binary += String.fromCharCode(byte);
-	return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+	return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 async function hashShareToken(token: string): Promise<string> {
@@ -452,7 +452,7 @@ export default {
 			);
 			return mcp.fetch(request);
 		}
-\t\tconst publicInviteMatch = url.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/);
+		const publicInviteMatch = url.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/);
 		if (publicInviteMatch?.[1] && request.method === "GET") {
 			return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 		}
@@ -491,7 +491,7 @@ export default {
 				);
 			}
 
-\t\t\tconst shareLinkCreateMatch = url.pathname.match(
+			const shareLinkCreateMatch = url.pathname.match(
 				/^\\/api\\/private\\/conversations\\/([A-Za-z0-9_-]{1,128})\\/share-links$/,
 			);
 			if (shareLinkCreateMatch?.[1]) {
