@@ -1478,3 +1478,90 @@ body:not(.modern-tweaks) .background-picker-grid {
 		width: 100%;
 	}
 }
+
+
+/* Private conversation transcript */
+.private-chat-dialog {
+	width: min(42rem, calc(100vw - 1rem));
+	max-height: min(88dvh, 52rem);
+	padding: 0.75rem;
+	border: 2px solid;
+	border-color: #fff #555 #555 #fff;
+	box-shadow: 0 1rem 3rem rgb(0 0 0 / 35%);
+	background: #c0c0c0;
+	color: #171717;
+}
+.private-chat-dialog::backdrop {
+	background: rgb(0 0 0 / 55%);
+}
+.private-chat-status {
+	margin: 0.5rem 0;
+	color: #444;
+	font-size: 0.8rem;
+}
+.private-chat-transcript {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-height: 12rem;
+	max-height: 55dvh;
+	overflow-y: auto;
+	margin: 0;
+	padding: 0.75rem;
+	border: 1px solid;
+	border-color: #808080 #fff #fff #808080;
+	background: #fff;
+	list-style: none;
+}
+.private-chat-message {
+	align-self: flex-start;
+	max-width: min(85%, 32rem);
+	padding: 0.5rem 0.65rem;
+	border: 1px solid #aaa;
+	background: #f0f0f0;
+	overflow-wrap: anywhere;
+}
+.private-chat-message.mine {
+	align-self: flex-end;
+	border-color: #9ab8d2;
+	background: #e4f0fa;
+}
+.private-chat-message p {
+	margin: 0.25rem 0;
+	white-space: pre-wrap;
+}
+.private-chat-message time,
+.private-chat-message small {
+	color: #555;
+	font-size: 0.68rem;
+}
+.private-chat-message.pending {
+	opacity: 0.75;
+}
+.private-chat-composer {
+	display: flex;
+	gap: 0.5rem;
+	margin-top: 0.6rem;
+}
+.private-chat-composer textarea {
+	flex: 1;
+	min-width: 0;
+	resize: vertical;
+	padding: 0.55rem;
+	border: 1px solid;
+	border-color: #808080 #fff #fff #808080;
+	background: #fff;
+	color: #111;
+	font: inherit;
+}
+.private-chat-dialog .private-dialog-actions {
+	margin-top: 0.6rem;
+}
+@media (max-width: 560px) {
+	.private-chat-composer {
+		flex-direction: column;
+	}
+	.private-chat-composer button {
+		width: 100%;
+	}
+}
