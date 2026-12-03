@@ -42,7 +42,7 @@ export function createPrivateConversationUI(): (
 	const actions = node("div", "private-dialog-actions");
 	actions.append(historyButton, close);
 	form.append(input, send);
-	dialog.append(header, status, historyButton, transcript, form, actions);
+	dialog.append(header, status, transcript, form, actions);
 	document.body.append(dialog);
 
 	let controller: AbortController | null = null;
@@ -112,13 +112,15 @@ export function createPrivateConversationUI(): (
 
 	const open = async (conversationId: string): Promise<void> => {
 		cleanup();
-		controller = new AbortController();
+		const activeController = new AbortController();
+		controller = activeController;
 		transcript.replaceChildren();
 		input.value = "";
 		status.textContent = "Connexion…";
 		if (!dialog.open) dialog.showModal();
 		try {
 			const user = await waitForFirebaseUser();
+			if (activeController.signal.aborted) return;
 			if (!user)
 				throw new Error(
 					"Connectez-vous avec Google pour ouvrir cette conversation.",
@@ -139,6 +141,7 @@ export function createPrivateConversationUI(): (
 			session.connect();
 			input.focus();
 		} catch (error) {
+			if (activeController.signal.aborted) return;
 			status.textContent =
 				error instanceof Error ? error.message : String(error);
 		}
