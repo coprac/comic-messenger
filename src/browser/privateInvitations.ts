@@ -119,8 +119,13 @@ export function wirePrivateInvitations(): void {
 	};
 
 	const loadProfile = async (): Promise<void> => {
-		const result = await api<{ profile?: Profile }>("/api/profile");
-		currentProfile = result.profile ?? null;
+		try {
+			const result = await api<{ profile?: Profile }>("/api/profile");
+			currentProfile = result.profile ?? null;
+		} catch (error) {
+			if (!(error instanceof Error) || error.message !== "Profile not found") throw error;
+			currentProfile = null;
+		}
 		username.value = currentProfile?.username ?? "";
 		profileHelp.textContent = currentProfile
 			? `Votre identifiant public est @${currentProfile.username}.`
@@ -223,10 +228,10 @@ export function wirePrivateInvitations(): void {
 		dialog.showModal();
 		try {
 			await loadProfile();
-			await loadInbox();
 		} catch (error) {
 			showError(error);
 		}
+		await loadInbox();
 	});
 	closeButton.addEventListener("click", () => dialog.close());
 
