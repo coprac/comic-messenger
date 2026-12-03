@@ -147,6 +147,106 @@ async function searchUsers(request: Request, env: Env): Promise<Response> {
 	});
 }
 
+
+async function createConversationInvitation(
+	request: Request,
+	env: Env,
+	conversationId: string,
+): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+	let body: { username?: unknown };
+	try {
+		body = (await request.json()) as typeof body;
+	} catch {
+		return Response.json({ error: "invalid json" }, { status: 400 });
+	}
+	if (typeof body.username !== "string" || body.username.trim().length < 3 || body.username.trim().length > 21) {
+		return Response.json({ error: "username is required" }, { status: 400 });
+	}
+	const directory = env.USER_DIRECTORY.getByName("users");
+	const lookupUrl = new URL("https://users.internal/internal/lookup-username");
+	lookupUrl.searchParams.set("username", body.username);
+	const lookup = await directory.fetch(lookupUrl);
+	if (!lookup.ok) return lookup;
+	const result = (await lookup.json()) as { user: { uid: string; username: string } | null };
+	if (!result.user) return Response.json({ error: "User not found" }, { status: 404 });
+	const conversation = env.PRIVATE_CONVERSATION.getByName(conversationId);
+	const authorization = await conversation.fetch("https://comic.internal/internal/invitations/authorize", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ inviterUid: identity.uid, inviteeUid: result.user.uid }),
+	});
+	if (!authorization.ok) return authorization;
+	const created = await directory.fetch("https://users.internal/internal/invitations", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ conversationId, fromUid: identity.uid, toUid: result.user.uid }),
+	});
+	if (!created.ok) return created;
+	const payload = (await created.json()) as { invitation: { id: string; status: string; createdAt: number } };
+	return Response.json({
+		invitation: {
+			id: payload.invitation.id,
+			conversationId,
+			username: result.user.username,
+			status: payload.invitation.status,
+			createdAt: payload.invitation.createdAt,
+		},
+	}, { status: 201 });
+}
+
+async function conversationInvitationInbox(request: Request, env: Env): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+	const url = new URL("https://users.internal/internal/invitations");
+	url.searchParams.set("uid", identity.uid);
+	const response = await env.USER_DIRECTORY.getByName("users").fetch(url);
+	if (!response.ok) return response;
+	const result = (await response.json()) as { invitations: Array<{ id: string; conversationId: string; fromUid: string; status: string; createdAt: number }> };
+	return Response.json({
+		invitations: result.invitations.map(({ id, conversationId, status, createdAt }) => ({ id, conversationId, status, createdAt })),
+	});
+}
+
+async function respondToConversationInvitation(request: Request, env: Env, invitationId: string): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+	let body: { decision?: unknown };
+	try {
+		body = (await request.json()) as typeof body;
+	} catch {
+		return Response.json({ error: "invalid json" }, { status: 400 });
+	}
+	if (body.decision !== "accepted" && body.decision !== "declined") {
+		return Response.json({ error: "decision must be accepted or declined" }, { status: 400 });
+	}
+	const directory = env.USER_DIRECTORY.getByName("users");
+	const inboxUrl = new URL("https://users.internal/internal/invitations");
+	inboxUrl.searchParams.set("uid", identity.uid);
+	const inboxResponse = await directory.fetch(inboxUrl);
+	const inbox = (await inboxResponse.json()) as { invitations: Array<{ id: string; conversationId: string }> };
+	const invitation = inbox.invitations.find((item) => item.id === invitationId);
+	if (!invitation) return Response.json({ error: "Invitation not found" }, { status: 404 });
+	if (body.decision === "accepted") {
+		const joined = await env.PRIVATE_CONVERSATION.getByName(invitation.conversationId).fetch(
+			"https://comic.internal/internal/members/join",
+			{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid: identity.uid }) },
+		);
+		if (!joined.ok) return joined;
+	}
+	const updated = await directory.fetch("https://users.internal/internal/invitations/respond", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ id: invitationId, uid: identity.uid, decision: body.decision }),
+	});
+	if (!updated.ok) return updated;
+	return Response.json({ invitationId, status: body.decision });
+}
+
 // the studio's profanity screen; the wordlist stays here so it never ships to a browser
 async function moderate(request: Request, env: Env): Promise<Response> {
 	// a deploy that turned the screen off has no such route to offer
@@ -217,6 +317,20 @@ export default {
 
 			if (url.pathname === "/api/private/conversations") {
 				return createPrivateConversation(request, env);
+			}
+
+			if (url.pathname === "/api/private/invitations") {
+				return conversationInvitationInbox(request, env);
+			}
+
+			const invitationResponseMatch = url.pathname.match(/^\/api\/private\/invitations\/([A-Za-z0-9_-]{1,128})\/respond$/);
+			if (invitationResponseMatch) {
+				return respondToConversationInvitation(request, env, invitationResponseMatch[1]);
+			}
+
+			const invitationCreateMatch = url.pathname.match(/^\/api\/private\/conversations\/([A-Za-z0-9_-]{1,128})\/invitations$/);
+			if (invitationCreateMatch) {
+				return createConversationInvitation(request, env, invitationCreateMatch[1]);
 			}
 
 			const allowed = resolveRoomAllowlist(env.ROOMS);
