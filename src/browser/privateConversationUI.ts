@@ -12,14 +12,20 @@ function node<K extends keyof HTMLElementTagNameMap>(
 	return element;
 }
 
-export function createPrivateConversationUI(): (conversationId: string) => void {
+export function createPrivateConversationUI(): (
+	conversationId: string,
+) => void {
 	const dialog = node("dialog", "private-chat-dialog");
 	dialog.setAttribute("aria-labelledby", "private-chat-title");
 	const header = node("header", "dialog-titlebar", "Conversation privée");
 	header.id = "private-chat-title";
 	const status = node("p", "private-chat-status", "Connexion…");
 	status.setAttribute("role", "status");
-	const historyButton = node("button", "private-secondary", "Charger les anciens messages");
+	const historyButton = node(
+		"button",
+		"private-secondary",
+		"Charger les anciens messages",
+	);
 	historyButton.type = "button";
 	historyButton.hidden = true;
 	const transcript = node("ol", "private-chat-transcript");
@@ -40,7 +46,8 @@ export function createPrivateConversationUI(): (conversationId: string) => void 
 	document.body.append(dialog);
 
 	let controller: AbortController | null = null;
-	let session: ReturnType<typeof createPrivateConversationSession> | null = null;
+	let session: ReturnType<typeof createPrivateConversationSession> | null =
+		null;
 	let unsubscribe: (() => void) | null = null;
 	let currentUserId = "";
 
@@ -56,25 +63,46 @@ export function createPrivateConversationUI(): (conversationId: string) => void 
 	const render = (): void => {
 		if (!session) return;
 		const snapshot = session.getSnapshot();
-		status.textContent = snapshot.status.kind === "authenticated"
-			? "Connecté"
-			: snapshot.status.kind === "closed"
-				? snapshot.status.detail
-				: snapshot.status.kind === "reconnecting" ? "Reconnexion…" : "Connexion…";
+		status.textContent =
+			snapshot.status.kind === "authenticated"
+				? "Connecté"
+				: snapshot.status.kind === "closed"
+					? snapshot.status.detail
+					: snapshot.status.kind === "reconnecting"
+						? "Reconnexion…"
+						: "Connexion…";
 		historyButton.hidden = !snapshot.conversation.hasMoreHistory;
 		const fragment = document.createDocumentFragment();
 		for (const message of snapshot.conversation.messages) {
-			const item = node("li", message.senderId === currentUserId ? "private-chat-message mine" : "private-chat-message");
-			const author = node("strong", undefined, message.senderId === currentUserId ? "Vous" : "Correspondant");
+			const item = node(
+				"li",
+				message.senderId === currentUserId
+					? "private-chat-message mine"
+					: "private-chat-message",
+			);
+			const author = node(
+				"strong",
+				undefined,
+				message.senderId === currentUserId ? "Vous" : "Correspondant",
+			);
 			const body = node("p", undefined, message.text);
-			const time = node("time", undefined, new Date(message.createdAt).toLocaleString());
+			const time = node(
+				"time",
+				undefined,
+				new Date(message.createdAt).toLocaleString(),
+			);
 			item.append(author, body, time);
 			fragment.append(item);
 		}
 		for (const pending of snapshot.conversation.pending) {
 			const item = node("li", "private-chat-message mine pending");
 			const body = node("p", undefined, pending.text);
-			const label = pending.status === "failed" ? "Échec de l’envoi" : pending.status === "acknowledged" ? "Envoyé, confirmation en cours…" : "Envoi…";
+			const label =
+				pending.status === "failed"
+					? "Échec de l’envoi"
+					: pending.status === "acknowledged"
+						? "Envoyé, confirmation en cours…"
+						: "Envoi…";
 			item.append(body, node("small", undefined, label));
 			fragment.append(item);
 		}
@@ -91,7 +119,10 @@ export function createPrivateConversationUI(): (conversationId: string) => void 
 		if (!dialog.open) dialog.showModal();
 		try {
 			const user = await waitForFirebaseUser();
-			if (!user) throw new Error("Connectez-vous avec Google pour ouvrir cette conversation.");
+			if (!user)
+				throw new Error(
+					"Connectez-vous avec Google pour ouvrir cette conversation.",
+				);
 			currentUserId = user.uid;
 			session = createPrivateConversationSession({
 				socketUrl: `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/private/conversations/${encodeURIComponent(conversationId)}/websocket`,
@@ -108,7 +139,8 @@ export function createPrivateConversationUI(): (conversationId: string) => void 
 			session.connect();
 			input.focus();
 		} catch (error) {
-			status.textContent = error instanceof Error ? error.message : String(error);
+			status.textContent =
+				error instanceof Error ? error.message : String(error);
 		}
 	};
 
@@ -123,7 +155,9 @@ export function createPrivateConversationUI(): (conversationId: string) => void 
 		input.focus();
 	});
 	historyButton.addEventListener("click", () => {
-		if (session && !session.loadOlderHistory()) status.textContent = "Impossible de charger l’historique pour le moment.";
+		if (session && !session.loadOlderHistory())
+			status.textContent =
+				"Impossible de charger l’historique pour le moment.";
 	});
 	close.addEventListener("click", () => dialog.close());
 	dialog.addEventListener("close", cleanup);
