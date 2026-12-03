@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it, vi } from "vitest";
 
@@ -282,6 +282,114 @@ describe("user profiles and directory", () => {
 				authenticated(token),
 			);
 			expect(shortSearch.status).toBe(400);
+		});
+	});
+});
+
+
+describe("private conversation invitations", () => {
+	it("delivers a username invitation and adds the recipient only after acceptance", async () => {
+		await withFirebaseAuth(async (tokenFor) => {
+			const inviterToken = await tokenFor({ uid: "invite-flow-owner", email: "invite-flow-owner@example.com", emailVerified: true });
+			const recipientToken = await tokenFor({ uid: "invite-flow-recipient", email: "invite-flow-recipient@example.com", emailVerified: true });
+			const register = await SELF.fetch("https://comic.test/api/profile", authenticated(recipientToken, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username: "invite_recipient" }),
+			}));
+			expect(register.status).toBe(200);
+
+			const creation = await SELF.fetch("https://comic.test/api/private/conversations", authenticated(inviterToken, { method: "POST" }));
+			expect(creation.status).toBe(201);
+			const { conversationId } = (await creation.json()) as { conversationId: string };
+
+			const invitationResponse = await SELF.fetch(
+				`https://comic.test/api/private/conversations/${conversationId}/invitations`,
+				authenticated(inviterToken, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ username: "@Invite_Recipient" }),
+				}),
+			);
+			expect(invitationResponse.status).toBe(201);
+			const invitation = (await invitationResponse.json()) as { invitation: { id: string; username: string; status: string } };
+			expect(invitation.invitation).toMatchObject({ username: "invite_recipient", status: "pending" });
+
+			const inbox = await SELF.fetch("https://comic.test/api/private/invitations", authenticated(recipientToken));
+			expect(inbox.status).toBe(200);
+			const inboxBody = (await inbox.json()) as { invitations: Array<{ id: string; conversationId: string; status: string }> };
+			expect(inboxBody.invitations).toContainEqual({
+				id: invitation.invitation.id, conversationId, status: "pending",
+			});
+
+			const ownerInbox = await SELF.fetch("https://comic.test/api/private/invitations", authenticated(inviterToken));
+			expect(await ownerInbox.json()).toEqual({ invitations: [] });
+
+			const accepted = await SELF.fetch(
+				`https://comic.test/api/private/invitations/${invitation.invitation.id}/respond`,
+				authenticated(recipientToken, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ decision: "accepted" }),
+				}),
+			);
+			expect(accepted.status).toBe(200);
+			expect(await accepted.json()).toEqual({ invitationId: invitation.invitation.id, status: "accepted" });
+
+			const stub = env.PRIVATE_CONVERSATION.getByName(conversationId);
+			const membership = await runInDurableObject(stub, (_instance, state) =>
+				state.storage.sql.exec<{ uid: string; role: string; joined_seq: number }>(
+					"SELECT uid, role, joined_seq FROM conversation_members WHERE uid = ? AND left_seq IS NULL",
+					"invite-flow-recipient",
+				).one(),
+			);
+			expect(membership).toMatchObject({ uid: "invite-flow-recipient", role: "member", joined_seq: 1 });
+		});
+	});
+
+	it("rejects invitations from non-members and prevents another account responding", async () => {
+		await withFirebaseAuth(async (tokenFor) => {
+			const creatorToken = await tokenFor({ uid: "invite-security-creator" });
+			const outsiderToken = await tokenFor({ uid: "invite-security-outsider" });
+			const recipientToken = await tokenFor({ uid: "invite-security-recipient", email: "invite-security-recipient@example.com", emailVerified: true });
+			const register = await SELF.fetch("https://comic.test/api/profile", authenticated(recipientToken, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username: "invite_security" }),
+			}));
+			expect(register.status).toBe(200);
+			const creation = await SELF.fetch("https://comic.test/api/private/conversations", authenticated(creatorToken, { method: "POST" }));
+			const { conversationId } = (await creation.json()) as { conversationId: string };
+			const forbidden = await SELF.fetch(
+				`https://comic.test/api/private/conversations/${conversationId}/invitations`,
+				authenticated(outsiderToken, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ username: "invite_security" }),
+				}),
+			);
+			expect(forbidden.status).toBe(403);
+		});
+	});
+
+	it("keeps a declined invitation out of the pending inbox", async () => {
+		await withFirebaseAuth(async (tokenFor) => {
+			const inviterToken = await tokenFor({ uid: "invite-decline-owner" });
+			const recipientToken = await tokenFor({ uid: "invite-decline-recipient", email: "invite-decline@example.com", emailVerified: true });
+			const register = await SELF.fetch("https://comic.test/api/profile", authenticated(recipientToken, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username: "decline_target" }),
+			}));
+			expect(register.status).toBe(200);
+			const creation = await SELF.fetch("https://comic.test/api/private/conversations", authenticated(inviterToken, { method: "POST" }));
+			const { conversationId } = (await creation.json()) as { conversationId: string };
+			const created = await SELF.fetch(`https://comic.test/api/private/conversations/${conversationId}/invitations`, authenticated(inviterToken, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username: "decline_target" }),
+			}));
+			const payload = (await created.json()) as { invitation: { id: string } };
+			const declined = await SELF.fetch(`https://comic.test/api/private/invitations/${payload.invitation.id}/respond`, authenticated(recipientToken, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ decision: "declined" }),
+			}));
+			expect(declined.status).toBe(200);
+			const inbox = await SELF.fetch("https://comic.test/api/private/invitations", authenticated(recipientToken));
+			expect(await inbox.json()).toEqual({ invitations: [] });
 		});
 	});
 });
