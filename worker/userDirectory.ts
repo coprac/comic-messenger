@@ -97,6 +97,10 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			return this.claimShareLink(request);
 		}
 
+		if (url.pathname === "/internal/share-links/revoke" && request.method === "POST") {
+			return this.revokeShareLink(request);
+		}
+
 		if (url.pathname === "/internal/invitations" && request.method === "POST") {
 			return this.createInvitation(request);
 		}
@@ -181,6 +185,32 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			"SELECT username FROM user_profiles WHERE uid = ?", row.created_by,
 		).toArray()[0];
 		return Response.json({ valid: true, fromUsername: profile?.username ?? null, expiresAt: row.expires_at });
+	}
+
+
+	private async revokeShareLink(request: Request): Promise<Response> {
+		let body: { tokenHash?: unknown; uid?: unknown };
+		try {
+			body = (await request.json()) as typeof body;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+		if (
+			typeof body.tokenHash !== "string" ||
+			!/^[a-f0-9]{64}$/.test(body.tokenHash) ||
+			typeof body.uid !== "string" ||
+			body.uid.length === 0 ||
+			body.uid.length > 128
+		) return Response.json({ error: "Invalid invitation" }, { status: 400 });
+		const result = this.ctx.storage.sql.exec(
+			"UPDATE private_share_links SET revoked_at = ? WHERE token_hash = ? AND created_by = ? AND claimed_by IS NULL AND revoked_at IS NULL",
+			Date.now(),
+			body.tokenHash,
+			body.uid,
+		);
+		return result.rowsWritten > 0
+			? Response.json({ revoked: true })
+			: Response.json({ error: "Share link not found or no longer revocable" }, { status: 404 });
 	}
 
 	private async claimShareLink(request: Request): Promise<Response> {
