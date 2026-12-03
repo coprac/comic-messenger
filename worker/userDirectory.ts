@@ -6,10 +6,6 @@ interface RegisterProfileRequest {
 	username: string;
 }
 
-interface SearchRequest {
-	query: string;
-}
-
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
 
 function normalizeEmail(value: string): string {
@@ -52,7 +48,9 @@ export class UserDirectoryDO extends DurableObject<Env> {
 
 		if (url.pathname === "/internal/profile" && request.method === "GET") {
 			const uid = url.searchParams.get("uid");
-			if (!uid) return Response.json({ error: "Missing user ID" }, { status: 400 });
+			if (!uid) {
+				return Response.json({ error: "Missing user ID" }, { status: 400 });
+			}
 			const profile = this.ctx.storage.sql.exec<{
 				uid: string;
 				username: string;
@@ -74,6 +72,8 @@ export class UserDirectoryDO extends DurableObject<Env> {
 		}
 
 		if (
+			typeof body !== "object" ||
+			body === null ||
 			typeof body.uid !== "string" ||
 			body.uid.length === 0 ||
 			body.uid.length > 128 ||
@@ -89,7 +89,10 @@ export class UserDirectoryDO extends DurableObject<Env> {
 		const username = normalizeUsername(body.username);
 		if (!USERNAME_PATTERN.test(username)) {
 			return Response.json(
-				{ error: "Username must contain 3 to 20 letters, numbers or underscores" },
+				{
+					error:
+						"Username must contain 3 to 20 letters, numbers or underscores",
+				},
 				{ status: 400 },
 			);
 		}
@@ -122,7 +125,10 @@ export class UserDirectoryDO extends DurableObject<Env> {
 	private search(url: URL): Response {
 		const query = url.searchParams.get("query")?.trim() ?? "";
 		if (query.length < 3 || query.length > 320) {
-			return Response.json({ error: "Search query must be 3 to 320 characters" }, { status: 400 });
+			return Response.json(
+				{ error: "Search query must be 3 to 320 characters" },
+				{ status: 400 },
+			);
 		}
 
 		const normalized = query.replace(/^@/, "").toLowerCase();
