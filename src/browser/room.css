@@ -1357,7 +1357,6 @@ body:not(.modern-tweaks) .background-picker-grid {
 	}
 }
 
-
 /* Private conversation invitation dialog */
 .private-dialog {
 	width: min(34rem, calc(100vw - 2rem));
@@ -1383,8 +1382,12 @@ body:not(.modern-tweaks) .background-picker-grid {
 	margin: 0;
 	font-size: 0.9rem;
 }
-.private-status[data-kind="error"] { color: #a00000; }
-.private-status[data-kind="success"] { color: #145b20; }
+.private-status[data-kind="error"] {
+	color: #a00000;
+}
+.private-status[data-kind="success"] {
+	color: #145b20;
+}
 .private-section {
 	display: grid;
 	gap: 0.55rem;
@@ -1424,11 +1427,23 @@ body:not(.modern-tweaks) .background-picker-grid {
 	font: inherit;
 	cursor: pointer;
 }
-.private-primary { background: #1769aa; color: #fff; }
+.private-primary {
+	background: #1769aa;
+	color: #fff;
+}
 .private-secondary,
-.private-inline-form button { background: #d4d4d4; color: #111; }
-.private-dialog button:disabled { opacity: 0.55; cursor: wait; }
-.private-inbox { display: grid; gap: 0.6rem; }
+.private-inline-form button {
+	background: #d4d4d4;
+	color: #111;
+}
+.private-dialog button:disabled {
+	opacity: 0.55;
+	cursor: wait;
+}
+.private-inbox {
+	display: grid;
+	gap: 0.6rem;
+}
 .private-invitation {
 	display: grid;
 	gap: 0.6rem;
@@ -1436,17 +1451,30 @@ body:not(.modern-tweaks) .background-picker-grid {
 	border: 1px solid #aaa;
 	background: #f2f2f2;
 }
-.private-invitation p { margin: 0; font-size: 0.9rem; }
+.private-invitation p {
+	margin: 0;
+	font-size: 0.9rem;
+}
 .private-invitation-actions,
 .private-dialog-actions {
 	display: flex;
 	justify-content: flex-end;
 	gap: 0.5rem;
 }
-.private-dialog-actions { padding-top: 0.25rem; }
+.private-dialog-actions {
+	padding-top: 0.25rem;
+}
 @media (max-width: 560px) {
-	.private-dialog { width: calc(100vw - 1rem); }
-	.private-inline-form { flex-wrap: wrap; }
-	.private-inline-form input { flex-basis: 100%; }
-	.private-inline-form button { width: 100%; }
+	.private-dialog {
+		width: calc(100vw - 1rem);
+	}
+	.private-inline-form {
+		flex-wrap: wrap;
+	}
+	.private-inline-form input {
+		flex-basis: 100%;
+	}
+	.private-inline-form button {
+		width: 100%;
+	}
 }
