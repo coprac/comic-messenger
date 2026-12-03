@@ -371,6 +371,19 @@ async function previewPrivateShareLink(token: string, env: Env): Promise<Respons
 	return env.USER_DIRECTORY.getByName("users").fetch(url);
 }
 
+
+async function revokePrivateShareLink(request: Request, env: Env, token: string): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return Response.json({ error: "Invalid invitation link" }, { status: 400 });
+	const tokenHash = await hashShareToken(token);
+	return env.USER_DIRECTORY.getByName("users").fetch(
+		"https://users.internal/internal/share-links/revoke",
+		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokenHash, uid: identity.uid }) },
+	);
+}
+
 async function claimPrivateShareLink(request: Request, env: Env, token: string): Promise<Response> {
 	const identity = await authenticatedIdentity(request);
 	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
@@ -459,6 +472,10 @@ export default {
 		const invitePreviewMatch = url.pathname.match(/^\/api\/private\/share-links\/([A-Za-z0-9_-]{43})$/);
 		if (invitePreviewMatch?.[1] && request.method === "GET") {
 			return previewPrivateShareLink(invitePreviewMatch[1], env);
+		}
+		const inviteRevokeMatch = url.pathname.match(/^\/api\/private\/share-links\/([A-Za-z0-9_-]{43})\/revoke$/);
+		if (inviteRevokeMatch?.[1]) {
+			return revokePrivateShareLink(request, env, inviteRevokeMatch[1]);
 		}
 		const inviteClaimMatch = url.pathname.match(/^\/api\/private\/share-links\/([A-Za-z0-9_-]{43})\/claim$/);
 		if (inviteClaimMatch?.[1]) {
