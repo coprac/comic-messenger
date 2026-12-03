@@ -49,6 +49,21 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			this.ctx.storage.sql.exec(
 				"CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_invitations_pending ON conversation_invitations(conversation_id, to_uid) WHERE status = 'pending'",
 			);
+			this.ctx.storage.sql.exec(`
+				CREATE TABLE IF NOT EXISTS private_share_links (
+					token_hash TEXT PRIMARY KEY,
+					conversation_id TEXT NOT NULL,
+					created_by TEXT NOT NULL,
+					created_at INTEGER NOT NULL,
+					expires_at INTEGER NOT NULL,
+					claimed_by TEXT,
+					claimed_at INTEGER,
+					revoked_at INTEGER
+				)
+			`);
+			this.ctx.storage.sql.exec(
+				"CREATE INDEX IF NOT EXISTS idx_private_share_links_expiry ON private_share_links(expires_at)",
+			);
 		});
 	}
 
@@ -68,6 +83,18 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			request.method === "GET"
 		) {
 			return this.lookupUsername(url);
+		}
+
+		if (url.pathname === "/internal/share-links" && request.method === "POST") {
+			return this.createShareLink(request);
+		}
+
+		if (url.pathname === "/internal/share-links/preview" && request.method === "GET") {
+			return this.previewShareLink(url);
+		}
+
+		if (url.pathname === "/internal/share-links/claim" && request.method === "POST") {
+			return this.claimShareLink(request);
 		}
 
 		if (url.pathname === "/internal/invitations" && request.method === "POST") {
@@ -115,6 +142,75 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			)
 			.toArray()[0];
 		return Response.json({ user: profile ?? null });
+	}
+
+
+	private async createShareLink(request: Request): Promise<Response> {
+		let body: { tokenHash?: unknown; conversationId?: unknown; createdBy?: unknown; expiresAt?: unknown };
+		try {
+			body = (await request.json()) as typeof body;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+		if (
+			typeof body.tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(body.tokenHash) ||
+			typeof body.conversationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.conversationId) ||
+			typeof body.createdBy !== "string" || body.createdBy.length === 0 || body.createdBy.length > 128 ||
+			typeof body.expiresAt !== "number" || !Number.isSafeInteger(body.expiresAt) || body.expiresAt <= Date.now()
+		) return Response.json({ error: "Invalid share link" }, { status: 400 });
+		this.ctx.storage.sql.exec(
+			"INSERT INTO private_share_links (token_hash, conversation_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+			body.tokenHash, body.conversationId, body.createdBy, Date.now(), body.expiresAt,
+		);
+		return Response.json({ created: true }, { status: 201 });
+	}
+
+	private previewShareLink(url: URL): Response {
+		const tokenHash = url.searchParams.get("tokenHash") ?? "";
+		if (!/^[a-f0-9]{64}$/.test(tokenHash))
+			return Response.json({ error: "Invalid invitation link" }, { status: 400 });
+		const row = this.ctx.storage.sql.exec<{
+			created_by: string; expires_at: number; claimed_by: string | null; revoked_at: number | null;
+		}>(
+			"SELECT created_by, expires_at, claimed_by, revoked_at FROM private_share_links WHERE token_hash = ?",
+			tokenHash,
+		).toArray()[0];
+		if (!row || row.revoked_at !== null || row.expires_at <= Date.now() || row.claimed_by !== null)
+			return Response.json({ error: "This invitation link is no longer available" }, { status: 410 });
+		const profile = this.ctx.storage.sql.exec<{ username: string }>(
+			"SELECT username FROM user_profiles WHERE uid = ?", row.created_by,
+		).toArray()[0];
+		return Response.json({ valid: true, fromUsername: profile?.username ?? null, expiresAt: row.expires_at });
+	}
+
+	private async claimShareLink(request: Request): Promise<Response> {
+		let body: { tokenHash?: unknown; uid?: unknown };
+		try {
+			body = (await request.json()) as typeof body;
+		} catch {
+			return Response.json({ error: "Invalid JSON" }, { status: 400 });
+		}
+		if (typeof body.tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(body.tokenHash) ||
+			typeof body.uid !== "string" || body.uid.length === 0 || body.uid.length > 128)
+			return Response.json({ error: "Invalid invitation" }, { status: 400 });
+		const conversationId = this.ctx.storage.transactionSync(() => {
+			const row = this.ctx.storage.sql.exec<{
+				conversation_id: string; expires_at: number; claimed_by: string | null; revoked_at: number | null;
+			}>(
+				"SELECT conversation_id, expires_at, claimed_by, revoked_at FROM private_share_links WHERE token_hash = ?",
+				body.tokenHash,
+			).toArray()[0];
+			if (!row || row.revoked_at !== null || row.expires_at <= Date.now() ||
+				(row.claimed_by !== null && row.claimed_by !== body.uid)) return null;
+			if (row.claimed_by === null) this.ctx.storage.sql.exec(
+				"UPDATE private_share_links SET claimed_by = ?, claimed_at = ? WHERE token_hash = ? AND claimed_by IS NULL",
+				body.uid, Date.now(), body.tokenHash,
+			);
+			return row.conversation_id;
+		});
+		if (!conversationId)
+			return Response.json({ error: "This invitation link is no longer available" }, { status: 410 });
+		return Response.json({ conversationId, claimed: true });
 	}
 
 	private async createInvitation(request: Request): Promise<Response> {
