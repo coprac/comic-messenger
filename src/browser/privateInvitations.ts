@@ -107,6 +107,9 @@ export function wirePrivateInvitations(): void {
 	shareLinkOutput.setAttribute("aria-label", "Lien d'invitation à la conversation");
 	shareLinkOutput.hidden = true;
 	const copyShareLink = make("button", "private-secondary", "Copier le lien");
+	const revokeShareLink = make("button", "private-secondary", "Révoquer le lien");
+	revokeShareLink.type = "button";
+	revokeShareLink.hidden = true;
 	copyShareLink.type = "button";
 	copyShareLink.hidden = true;
 	const conversationInfo = make("p", "private-help");
@@ -124,7 +127,7 @@ export function wirePrivateInvitations(): void {
 	inviteButton.type = "submit";
 	inviteForm.append(inviteUsername, inviteButton);
 	inviteForm.hidden = true;
-	createSection.append(createButton, conversationInfo, shareButton, shareLinkOutput, copyShareLink, inviteForm);
+	createSection.append(createButton, conversationInfo, shareButton, shareLinkOutput, copyShareLink, revokeShareLink, inviteForm);
 
 	const inboxSection = make("section", "private-section");
 	inboxSection.append(make("h2", undefined, "Invitations reçues"));
@@ -280,6 +283,7 @@ export function wirePrivateInvitations(): void {
 			shareButton.hidden = false;
 			shareLinkOutput.hidden = true;
 			copyShareLink.hidden = true;
+			revokeShareLink.hidden = true;
 			shareLinkOutput.value = "";
 			conversationInfo.textContent = `Conversation créée : ${result.conversationId}`;
 			const openChat = make(
@@ -316,6 +320,7 @@ export function wirePrivateInvitations(): void {
 			shareLinkOutput.value = result.url;
 			shareLinkOutput.hidden = false;
 			copyShareLink.hidden = false;
+			revokeShareLink.hidden = false;
 			showMessage(`Lien créé. Il expire le ${new Date(result.expiresAt).toLocaleString()} et ne peut être utilisé qu'une fois.`);
 		} catch (error) {
 			showError(error);
@@ -323,6 +328,24 @@ export function wirePrivateInvitations(): void {
 			shareButton.disabled = false;
 		}
 	});
+
+	revokeShareLink.addEventListener("click", async () => {
+		const token = shareLinkOutput.value.split("/").at(-1);
+		if (!token) return;
+		revokeShareLink.disabled = true;
+		try {
+			await api(`/api/private/share-links/${token}/revoke`, "POST");
+			shareLinkOutput.value = "";
+			shareLinkOutput.hidden = true;
+			copyShareLink.hidden = true;
+			revokeShareLink.hidden = true;
+			showMessage("Lien révoqué. Il ne peut plus être utilisé.");
+		} catch (error) {
+			showError(error);
+			revokeShareLink.disabled = false;
+		}
+	});
+
 	copyShareLink.addEventListener("click", async () => {
 		if (!shareLinkOutput.value) return;
 		try {
