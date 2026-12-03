@@ -324,6 +324,73 @@ async function respondToConversationInvitation(
 	return Response.json({ invitationId, status: body.decision });
 }
 
+
+const PRIVATE_SHARE_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function createShareToken(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(32));
+	let binary = "";
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+	return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+async function hashShareToken(token: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function createPrivateShareLink(
+	request: Request,
+	env: Env,
+	conversationId: string,
+): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+	const authorization = await env.PRIVATE_CONVERSATION.getByName(conversationId).fetch(
+		"https://comic.internal/internal/share-links/authorize",
+		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ creatorUid: identity.uid }) },
+	);
+	if (!authorization.ok) return authorization;
+	const token = createShareToken();
+	const tokenHash = await hashShareToken(token);
+	const expiresAt = Date.now() + PRIVATE_SHARE_LINK_TTL_MS;
+	const stored = await env.USER_DIRECTORY.getByName("users").fetch(
+		"https://users.internal/internal/share-links",
+		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokenHash, conversationId, createdBy: identity.uid, expiresAt }) },
+	);
+	if (!stored.ok) return stored;
+	return Response.json({ url: new URL(`/invite/${token}`, request.url).toString(), expiresAt }, { status: 201 });
+}
+
+async function previewPrivateShareLink(token: string, env: Env): Promise<Response> {
+	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return Response.json({ error: "Invalid invitation link" }, { status: 400 });
+	const tokenHash = await hashShareToken(token);
+	const url = new URL("https://users.internal/internal/share-links/preview");
+	url.searchParams.set("tokenHash", tokenHash);
+	return env.USER_DIRECTORY.getByName("users").fetch(url);
+}
+
+async function claimPrivateShareLink(request: Request, env: Env, token: string): Promise<Response> {
+	const identity = await authenticatedIdentity(request);
+	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return Response.json({ error: "Invalid invitation link" }, { status: 400 });
+	const tokenHash = await hashShareToken(token);
+	const claimed = await env.USER_DIRECTORY.getByName("users").fetch(
+		"https://users.internal/internal/share-links/claim",
+		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokenHash, uid: identity.uid }) },
+	);
+	if (!claimed.ok) return claimed;
+	const result = (await claimed.json()) as { conversationId: string };
+	const joined = await env.PRIVATE_CONVERSATION.getByName(result.conversationId).fetch(
+		"https://comic.internal/internal/members/join",
+		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid: identity.uid }) },
+	);
+	if (!joined.ok) return joined;
+	return Response.json({ joined: true, conversationId: result.conversationId });
+}
+
 // the studio's profanity screen; the wordlist stays here so it never ships to a browser
 async function moderate(request: Request, env: Env): Promise<Response> {
 	// a deploy that turned the screen off has no such route to offer
@@ -385,6 +452,19 @@ export default {
 			);
 			return mcp.fetch(request);
 		}
+\t\tconst publicInviteMatch = url.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{43})$/);
+		if (publicInviteMatch?.[1] && request.method === "GET") {
+			return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
+		}
+		const invitePreviewMatch = url.pathname.match(/^\\/api\\/private\\/share-links\\/([A-Za-z0-9_-]{43})$/);
+		if (invitePreviewMatch?.[1] && request.method === "GET") {
+			return previewPrivateShareLink(invitePreviewMatch[1], env);
+		}
+		const inviteClaimMatch = url.pathname.match(/^\\/api\\/private\\/share-links\\/([A-Za-z0-9_-]{43})\\/claim$/);
+		if (inviteClaimMatch?.[1]) {
+			return claimPrivateShareLink(request, env, inviteClaimMatch[1]);
+		}
+
 		if (url.pathname.startsWith("/api/")) {
 			if (url.pathname === "/api/moderate") return moderate(request, env);
 
@@ -409,6 +489,13 @@ export default {
 					env,
 					invitationResponseMatch[1],
 				);
+			}
+
+\t\t\tconst shareLinkCreateMatch = url.pathname.match(
+				/^\\/api\\/private\\/conversations\\/([A-Za-z0-9_-]{1,128})\\/share-links$/,
+			);
+			if (shareLinkCreateMatch?.[1]) {
+				return createPrivateShareLink(request, env, shareLinkCreateMatch[1]);
 			}
 
 			const invitationCreateMatch = url.pathname.match(
