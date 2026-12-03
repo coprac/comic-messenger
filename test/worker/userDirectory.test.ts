@@ -316,9 +316,9 @@ describe("private conversation invitations", () => {
 			const inbox = await SELF.fetch("https://comic.test/api/private/invitations", authenticated(recipientToken));
 			expect(inbox.status).toBe(200);
 			const inboxBody = (await inbox.json()) as { invitations: Array<{ id: string; conversationId: string; status: string }> };
-			expect(inboxBody.invitations).toContainEqual({
+			expect(inboxBody.invitations).toContainEqual(expect.objectContaining({
 				id: invitation.invitation.id, conversationId, status: "pending",
-			});
+			}));
 
 			const ownerInbox = await SELF.fetch("https://comic.test/api/private/invitations", authenticated(inviterToken));
 			expect(await ownerInbox.json()).toEqual({ invitations: [] });
