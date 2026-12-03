@@ -81,7 +81,9 @@ async function authenticatedIdentity(request: Request) {
 
 async function userProfile(request: Request, env: Env): Promise<Response> {
 	const identity = await authenticatedIdentity(request);
-	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
+	if (!identity) {
+		return Response.json({ error: "authentication required" }, { status: 401 });
+	}
 	const directory = env.USER_DIRECTORY.getByName("users");
 	if (request.method === "POST") {
 		if (!identity.email || identity.emailVerified !== true) {
@@ -93,7 +95,7 @@ async function userProfile(request: Request, env: Env): Promise<Response> {
 		} catch {
 			return Response.json({ error: "invalid json" }, { status: 400 });
 		}
-		if (typeof body.username !== "string") {
+		if (typeof body !== "object" || body === null || typeof body.username !== "string") {
 			return Response.json({ error: "username is required" }, { status: 400 });
 		}
 		return directory.fetch("https://users.internal/internal/register", {
@@ -103,25 +105,34 @@ async function userProfile(request: Request, env: Env): Promise<Response> {
 		});
 	}
 	if (request.method === "GET") {
-		return directory.fetch(`https://users.internal/internal/profile?uid=${encodeURIComponent(identity.uid)}`);
+		return directory.fetch(
+			`https://users.internal/internal/profile?uid=${encodeURIComponent(identity.uid)}`,
+		);
 	}
 	return Response.json({ error: "method not allowed" }, { status: 405 });
 }
 
 async function searchUsers(request: Request, env: Env): Promise<Response> {
 	const identity = await authenticatedIdentity(request);
-	if (!identity) return Response.json({ error: "authentication required" }, { status: 401 });
-	if (request.method !== "GET") return Response.json({ error: "method not allowed" }, { status: 405 });
+	if (!identity) {
+		return Response.json({ error: "authentication required" }, { status: 401 });
+	}
+	if (request.method !== "GET") {
+		return Response.json({ error: "method not allowed" }, { status: 405 });
+	}
 	const query = new URL(request.url).searchParams.get("q") ?? "";
 	const target = new URL("https://users.internal/internal/search");
 	target.searchParams.set("query", query);
 	const response = await env.USER_DIRECTORY.getByName("users").fetch(target);
 	if (!response.ok) return response;
-	const result = (await response.json()) as { user: { uid: string; username: string } | null };
+	const result = (await response.json()) as {
+		user: { uid: string; username: string } | null;
+	};
 	return Response.json({
-		user: result.user && result.user.uid !== identity.uid
-			? { username: result.user.username }
-			: null,
+		user:
+			result.user && result.user.uid !== identity.uid
+				? { username: result.user.username }
+				: null,
 	});
 }
 
