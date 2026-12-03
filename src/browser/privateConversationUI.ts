@@ -71,7 +71,8 @@ export function createPrivateConversationUI(): (
 		const previousScrollHeight = transcript.scrollHeight;
 		const previousScrollTop = transcript.scrollTop;
 		const wasAtBottom =
-			transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48;
+			transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <
+			48;
 		const firstSeq = snapshot.conversation.messages[0]?.seq;
 		status.textContent =
 			snapshot.status.kind === "authenticated"
