@@ -1356,3 +1356,97 @@ body:not(.modern-tweaks) .background-picker-grid {
 		margin-left: 0;
 	}
 }
+
+
+/* Private conversation invitation dialog */
+.private-dialog {
+	width: min(34rem, calc(100vw - 2rem));
+	max-height: min(85dvh, 48rem);
+	padding: 0;
+	border: 2px solid;
+	border-color: #fff #555 #555 #fff;
+	box-shadow: 0 1rem 3rem rgb(0 0 0 / 35%);
+	background: #c0c0c0;
+	color: #171717;
+}
+.private-dialog::backdrop {
+	background: rgb(0 0 0 / 55%);
+}
+.private-dialog-content {
+	display: grid;
+	gap: 1rem;
+	padding: 1rem;
+	overflow-y: auto;
+}
+.private-status {
+	min-height: 1.25rem;
+	margin: 0;
+	font-size: 0.9rem;
+}
+.private-status[data-kind="error"] { color: #a00000; }
+.private-status[data-kind="success"] { color: #145b20; }
+.private-section {
+	display: grid;
+	gap: 0.55rem;
+	padding: 0.8rem;
+	border: 1px solid #888;
+	background: #dedede;
+}
+.private-section h2 {
+	margin: 0;
+	font-size: 1rem;
+}
+.private-help {
+	margin: 0;
+	color: #454545;
+	font-size: 0.85rem;
+	line-height: 1.4;
+}
+.private-inline-form {
+	display: flex;
+	gap: 0.5rem;
+}
+.private-inline-form input {
+	flex: 1;
+	min-width: 0;
+	padding: 0.55rem;
+	border: 1px solid #777;
+	background: #fff;
+	color: #111;
+	font: inherit;
+}
+.private-inline-form button,
+.private-primary,
+.private-secondary {
+	padding: 0.5rem 0.75rem;
+	border: 1px solid;
+	border-color: #fff #555 #555 #fff;
+	font: inherit;
+	cursor: pointer;
+}
+.private-primary { background: #1769aa; color: #fff; }
+.private-secondary,
+.private-inline-form button { background: #d4d4d4; color: #111; }
+.private-dialog button:disabled { opacity: 0.55; cursor: wait; }
+.private-inbox { display: grid; gap: 0.6rem; }
+.private-invitation {
+	display: grid;
+	gap: 0.6rem;
+	padding: 0.65rem;
+	border: 1px solid #aaa;
+	background: #f2f2f2;
+}
+.private-invitation p { margin: 0; font-size: 0.9rem; }
+.private-invitation-actions,
+.private-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+.private-dialog-actions { padding-top: 0.25rem; }
+@media (max-width: 560px) {
+	.private-dialog { width: calc(100vw - 1rem); }
+	.private-inline-form { flex-wrap: wrap; }
+	.private-inline-form input { flex-basis: 100%; }
+	.private-inline-form button { width: 100%; }
+}
