@@ -119,4 +119,35 @@ describe("private conversation share links", () => {
 			expect(expiredPreview.status).toBe(410);
 		});
 	});
+
+	it("allows only the link creator to revoke an unclaimed link", async () => {
+		await withFirebaseAuth(async (tokenFor) => {
+			const creatorToken = await tokenFor("share-revoke-creator");
+			const otherToken = await tokenFor("share-revoke-other");
+			const conversationResponse = await SELF.fetch(
+				"https://comic.test/api/private/conversations",
+				authenticated(creatorToken, { method: "POST" }),
+			);
+			const { conversationId } = (await conversationResponse.json()) as { conversationId: string };
+			const created = await SELF.fetch(
+				`https://comic.test/api/private/conversations/${conversationId}/share-links`,
+				authenticated(creatorToken, { method: "POST" }),
+			);
+			const link = (await created.json()) as { url: string };
+			const token = new URL(link.url).pathname.split("/").at(-1);
+			const denied = await SELF.fetch(
+				`https://comic.test/api/private/share-links/${token}/revoke`,
+				authenticated(otherToken, { method: "POST" }),
+			);
+			expect(denied.status).toBe(404);
+			const revoked = await SELF.fetch(
+				`https://comic.test/api/private/share-links/${token}/revoke`,
+				authenticated(creatorToken, { method: "POST" }),
+			);
+			expect(revoked.status).toBe(200);
+			const preview = await SELF.fetch(`https://comic.test/api/private/share-links/${token}`);
+			expect(preview.status).toBe(410);
+		});
+	});
+
 });
