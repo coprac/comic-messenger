@@ -259,8 +259,8 @@ async function main(): Promise<void> {
 		status.textContent = "Connexion à Google en cours…";
 
 		try {
-			const user = await signInWithGoogle();
-			status.textContent = `Connecté avec Google : ${user.displayName ?? user.email}`;
+			status.textContent = "Redirection vers Google…";
+			await signInWithGoogle();
 		} catch (error) {
 			status.textContent =
 				error instanceof Error
