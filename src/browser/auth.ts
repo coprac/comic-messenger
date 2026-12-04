@@ -21,7 +21,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 
-export function signInWithGoogle(): Promise<User> {
+export function signInWithGoogle(): Promise<void> {
 	return signInWithRedirect(auth, provider);
 }
 
