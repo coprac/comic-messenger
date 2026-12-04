@@ -317,7 +317,10 @@ export function wirePrivateInvitations(): void {
 				`/api/private/conversations/${encodeURIComponent(activeConversationId)}/share-links`,
 				"POST",
 			);
-			shareLinkOutput.value = result.url;
+			// The Worker may see localhost when requests pass through the Codespaces dev proxy.
+			// Rebuild the share URL from this browser's public origin instead.
+			const invitePath = new URL(result.url).pathname;
+			shareLinkOutput.value = new URL(invitePath, window.location.origin).toString();
 			shareLinkOutput.hidden = false;
 			copyShareLink.hidden = false;
 			revokeShareLink.hidden = false;
