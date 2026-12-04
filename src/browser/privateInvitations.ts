@@ -423,7 +423,10 @@ export function wirePrivateInvitations(): void {
 		acceptInvite.addEventListener("click", async () => {
 			acceptInvite.disabled = true;
 			try {
-				if (!await getFirebaseIdToken()) await signInWithGoogle();
+				if (!await getFirebaseIdToken()) {
+					await signInWithGoogle();
+					return;
+				}
 				const result = await api<{ conversationId: string }>(
 					`/api/private/share-links/${inviteToken}/claim`,
 					"POST",
