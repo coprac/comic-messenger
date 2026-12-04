@@ -11,3 +11,6 @@
 
 /assets/help-icon.png
   Cache-Control: public, max-age=86400
+
+/*
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
