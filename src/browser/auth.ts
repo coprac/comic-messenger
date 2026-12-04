@@ -3,7 +3,7 @@ import {
 	GoogleAuthProvider,
 	getAuth,
 	onAuthStateChanged,
-	signInWithPopup,
+	signInWithRedirect,
 	signOut,
 	type User,
 } from "firebase/auth";
@@ -22,7 +22,7 @@ const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 
 export function signInWithGoogle(): Promise<User> {
-	return signInWithPopup(auth, provider).then((result) => result.user);
+	return signInWithRedirect(auth, provider);
 }
 
 export function signOutUser(): Promise<void> {
