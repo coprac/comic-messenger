@@ -152,6 +152,10 @@ export default defineConfig(({ mode }) => ({
 	},
 	// so `vite` (HMR) can borrow the worker's /api + room websockets from a `wrangler dev` on :8787
 	server: {
+		headers: {
+			// Firebase signInWithPopup needs the opener relationship to remain available.
+			"Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+		},
 		proxy: {
 			"/api": {
 				target: "http://127.0.0.1:8787",
