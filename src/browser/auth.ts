@@ -3,7 +3,7 @@ import {
 	GoogleAuthProvider,
 	getAuth,
 	onAuthStateChanged,
-	signInWithRedirect,
+	signInWithPopup,
 	signOut,
 	type User,
 } from "firebase/auth";
