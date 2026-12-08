@@ -428,7 +428,6 @@ export function wirePrivateInvitations(): void {
 			try {
 				if (!await getFirebaseIdToken()) {
 					await signInWithGoogle();
-					return;
 				}
 				const result = await api<{ conversationId: string }>(
 					`/api/private/share-links/${inviteToken}/claim`,
