@@ -28,12 +28,13 @@ This is a code review and preparation checklist. It does **not** authorize or pe
 - Messages are persisted in the conversation Durable Object's SQLite storage and broadcast only to authenticated active members.
 - Message IDs provide idempotency for duplicate sends.
 - History is paginated (50 by default, capped at 100).
-- **History visibility is membership-scoped:** a member only receives messages whose sequence is at or after their `joined_seq`. A person joining later does not receive messages sent before they joined. Confirm this is the intended product rule.
+- **Confirmed product rule:** a person joining a private conversation must not see messages sent before their arrival. The implementation enforces this with the member's `joined_seq`: history queries only return messages whose sequence is at or after that value. This rule is intentional and must be preserved in future changes, tests, exports and any mobile client.
+- The conversation creator is the first member and therefore sees the conversation from its beginning. A later member starts at their own join boundary.
 
 ### Reconnection
 - The client reconnects after retryable socket closures, with delays capped at five seconds.
 - Offline/online events are handled.
-- Every successful re-authentication requests history again, allowing missed messages to be reconciled.
+- Every successful re-authentication requests history again, allowing missed messages to be reconciled without exposing messages before the member's join boundary.
 - The UI closes the session and cancels reconnect work when the conversation dialog closes.
 
 ## Findings to resolve before a production candidate
@@ -66,8 +67,8 @@ Pending messages are held in browser memory. A failed send is displayed, but the
 ### P2 — Profile 404 is an expected first-use state, but deserves explicit UX
 `GET /api/profile` returns 404 with `Profile not found` for a signed-in account that has not chosen a public username. The current UI handles this exact response and displays the registration form. The 404 seen in the browser console for a new account is therefore not, by itself, a conversation failure. Consider returning a normal `{ profile: null }` response to avoid using 404 for this expected state.
 
-### P2 — History and retention policy must be made explicit
-The current membership boundary prevents new members from reading earlier messages. Message retention/expiry and conversation deletion are not surfaced in this flow. Confirm the intended rules, communicate them in the product UI/privacy text, and implement retention/deletion controls before a broader release.
+### P2 — History retention and deletion policy
+The visibility boundary is now confirmed: late joiners cannot read earlier messages. Message retention/expiry and conversation deletion are not surfaced in this flow. Define and communicate those separate lifecycle rules, without weakening the confirmed per-member history boundary.
 
 ## Pre-production checklist (not public launch)
 
@@ -76,7 +77,8 @@ The current membership boundary prevents new members from reading earlier messag
 - [ ] Add persistent share-link management and revocation after reload.
 - [ ] Add cross-DO failure-injection tests for invitation and share-link acceptance.
 - [ ] Add browser tests for sign-in return, invitation landing, acceptance, opening, send/receive, refresh, reconnect, and revoked/expired links.
-- [ ] Confirm the history visibility rule for late joiners and define retention/deletion behavior.
+- [x] Confirm history visibility: new members cannot see messages sent before they joined.
+- [ ] Define retention/deletion behavior while preserving the confirmed history visibility rule.
 - [ ] Add rate limits and abuse controls for authenticated private-conversation APIs; set usage alerts.
 - [ ] Review Firebase authorized domains and ensure staging and production origins are deliberately separated.
 - [ ] Verify production Durable Object and KV bindings are separate from staging; never deploy staging configuration to the production Worker.
