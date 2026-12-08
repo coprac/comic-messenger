@@ -22,7 +22,7 @@ const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 
 export async function signInWithGoogle(): Promise<void> {
-	await signInWithRedirect(auth, provider);
+	await signInWithPopup(auth, provider);
 }
 
 export function signOutUser(): Promise<void> {
