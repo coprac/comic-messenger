@@ -1,0 +1,7 @@
+{
+	"hosting": {
+		"site": "comic-messenger",
+		"public": "firebase-auth-hosting",
+		"ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
+	}
+}
