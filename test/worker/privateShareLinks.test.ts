@@ -120,6 +120,62 @@ describe("private conversation share links", () => {
 		});
 	});
 
+	it("serializes concurrent invitation acceptance and decline", async () => {
+		await withFirebaseAuth(async (tokenFor) => {
+			const creatorToken = await tokenFor("invitation-race-creator");
+			const recipientToken = await tokenFor("invitation-race-recipient");
+			for (const [token, username] of [
+				[creatorToken, "race_creator"],
+				[recipientToken, "race_recipient"],
+			] as const) {
+				const profile = await SELF.fetch(
+					"https://comic.test/api/profile",
+					authenticated(token, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ username }),
+					}),
+				);
+				expect(profile.status).toBe(200);
+			}
+			const createdConversation = await SELF.fetch(
+				"https://comic.test/api/private/conversations",
+				authenticated(creatorToken, { method: "POST" }),
+			);
+			const { conversationId } = (await createdConversation.json()) as { conversationId: string };
+			const createdInvitation = await SELF.fetch(
+				`https://comic.test/api/private/conversations/${conversationId}/invitations`,
+				authenticated(creatorToken, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ username: "race_recipient" }),
+				}),
+			);
+			expect(createdInvitation.status).toBe(201);
+			const { invitation } = (await createdInvitation.json()) as { invitation: { id: string } };
+			const respond = (decision: "accepted" | "declined") =>
+				SELF.fetch(
+					`https://comic.test/api/private/invitations/${invitation.id}/respond`,
+					authenticated(recipientToken, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ decision }),
+					}),
+				);
+			const [accepted, declined] = await Promise.all([
+				respond("accepted"),
+				respond("declined"),
+			]);
+			expect([accepted.status, declined.status].sort()).toEqual([200, 409]);
+			const winningDecision = accepted.status === 200 ? "accepted" : "declined";
+			const losingDecision = winningDecision === "accepted" ? "declined" : "accepted";
+			const retryWinner = await respond(winningDecision);
+			expect(retryWinner.status).toBe(200);
+			const retryLoser = await respond(losingDecision);
+			expect(retryLoser.status).toBe(409);
+		});
+	});
+
 	it("allows only the link creator to revoke an unclaimed link", async () => {
 		await withFirebaseAuth(async (tokenFor) => {
 			const creatorToken = await tokenFor("share-revoke-creator");
