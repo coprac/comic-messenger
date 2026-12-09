@@ -289,25 +289,15 @@ async function respondToConversationInvitation(
 		);
 	}
 	const directory = env.USER_DIRECTORY.getByName("users");
-	const inboxUrl = new URL("https://users.internal/internal/invitations");
-	inboxUrl.searchParams.set("uid", identity.uid);
-	const inboxResponse = await directory.fetch(inboxUrl);
-	const inbox = (await inboxResponse.json()) as {
-		invitations: Array<{ id: string; conversationId: string }>;
+	const invitationUrl = new URL(`https://users.internal/internal/invitations/${encodeURIComponent(invitationId)}`);
+	invitationUrl.searchParams.set("uid", identity.uid);
+	const invitationResponse = await directory.fetch(invitationUrl);
+	if (!invitationResponse.ok) return invitationResponse;
+	const invitation = (await invitationResponse.json()) as {
+		invitation: { conversationId: string; status: string };
 	};
-	const invitation = inbox.invitations.find((item) => item.id === invitationId);
-	if (!invitation)
-		return Response.json({ error: "Invitation not found" }, { status: 404 });
-	if (body.decision === "accepted") {
-		const joined = await env.PRIVATE_CONVERSATION.getByName(
-			invitation.conversationId,
-		).fetch("https://comic.internal/internal/members/join", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ uid: identity.uid }),
-		});
-		if (!joined.ok) return joined;
-	}
+
+	// Record the decision first. If joining fails, an identical retry completes it.
 	const updated = await directory.fetch(
 		"https://users.internal/internal/invitations/respond",
 		{
@@ -321,6 +311,16 @@ async function respondToConversationInvitation(
 		},
 	);
 	if (!updated.ok) return updated;
+	if (body.decision === "accepted") {
+		const joined = await env.PRIVATE_CONVERSATION.getByName(
+			invitation.invitation.conversationId,
+		).fetch("https://comic.internal/internal/members/join", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ uid: identity.uid }),
+		});
+		if (!joined.ok) return joined;
+	}
 	return Response.json({ invitationId, status: body.decision });
 }
 
