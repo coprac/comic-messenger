@@ -109,6 +109,11 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			return this.listInvitations(url);
 		}
 
+		const invitationMatch = url.pathname.match(/^\/internal\/invitations\/([A-Za-z0-9_-]{1,128})$/);
+		if (invitationMatch?.[1] && request.method === "GET") {
+			return this.getInvitation(url, invitationMatch[1]);
+		}
+
 		if (
 			url.pathname === "/internal/invitations/respond" &&
 			request.method === "POST"
@@ -295,6 +300,24 @@ export class UserDirectoryDO extends DurableObject<Env> {
 		);
 	}
 
+	private getInvitation(url: URL, id: string): Response {
+		const uid = url.searchParams.get("uid");
+		if (!uid || uid.length > 128)
+			return Response.json({ error: "Invalid user" }, { status: 400 });
+		const row = this.ctx.storage.sql.exec<{
+			id: string;
+			conversation_id: string;
+			status: string;
+		}>(
+			"SELECT id, conversation_id, status FROM conversation_invitations WHERE id = ? AND to_uid = ?",
+			id,
+			uid,
+		).toArray()[0];
+		return row
+			? Response.json({ invitation: { id: row.id, conversationId: row.conversation_id, status: row.status } })
+			: Response.json({ error: "Invitation not found" }, { status: 404 });
+	}
+
 	private listInvitations(url: URL): Response {
 		const uid = url.searchParams.get("uid");
 		if (!uid || uid.length > 128)
@@ -337,14 +360,15 @@ export class UserDirectoryDO extends DurableObject<Env> {
 			(body.decision !== "accepted" && body.decision !== "declined")
 		)
 			return Response.json({ error: "Invalid response" }, { status: 400 });
-		const result = this.ctx.storage.sql.exec(
-			"UPDATE conversation_invitations SET status = ?, responded_at = ? WHERE id = ? AND to_uid = ? AND status = 'pending'",
-			body.decision,
-			Date.now(),
-			body.id,
-			body.uid,
-		);
-		if (result.rowsWritten === 0) {
+		const result = this.ctx.storage.transactionSync(() => {
+			const update = this.ctx.storage.sql.exec(
+				"UPDATE conversation_invitations SET status = ?, responded_at = ? WHERE id = ? AND to_uid = ? AND status = 'pending'",
+				body.decision,
+				Date.now(),
+				body.id,
+				body.uid,
+			);
+			if (update.rowsWritten > 0) return { status: body.decision, changed: true };
 			const invitation = this.ctx.storage.sql
 				.exec<{ status: string }>(
 					"SELECT status FROM conversation_invitations WHERE id = ? AND to_uid = ?",
@@ -352,17 +376,16 @@ export class UserDirectoryDO extends DurableObject<Env> {
 					body.uid,
 				)
 				.toArray()[0];
-			if (!invitation)
-				return Response.json(
-					{ error: "Invitation not found" },
-					{ status: 404 },
-				);
+			return invitation ? { status: invitation.status, changed: false } : null;
+		});
+		if (!result)
+			return Response.json({ error: "Invitation not found" }, { status: 404 });
+		if (result.status !== body.decision)
 			return Response.json(
-				{ error: "Invitation is no longer pending", status: invitation.status },
+				{ error: "Invitation was already answered", status: result.status },
 				{ status: 409 },
 			);
-		}
-		return Response.json({ updated: true, status: body.decision });
+		return Response.json({ updated: result.changed, status: result.status });
 	}
 
 	private async register(request: Request): Promise<Response> {
