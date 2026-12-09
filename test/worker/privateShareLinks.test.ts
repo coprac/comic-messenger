@@ -13,20 +13,42 @@ async function withFirebaseAuth(
 	const { publicKey, privateKey } = await TEST_KEY_PAIR;
 	const jwk = await exportJWK(publicKey);
 	const originalFetch = globalThis.fetch;
-	vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		if (url === FIREBASE_JWKS_URL) {
-			return Promise.resolve(new Response(JSON.stringify({ keys: [{ ...jwk, kid: TEST_KID, alg: "RS256", use: "sig" }] }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			}));
-		}
-		return originalFetch(input, init);
-	});
+	vi.stubGlobal(
+		"fetch",
+		(
+			input: Parameters<typeof fetch>[0],
+			init?: Parameters<typeof fetch>[1],
+		) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.href
+						: input.url;
+			if (url === FIREBASE_JWKS_URL) {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							keys: [{ ...jwk, kid: TEST_KID, alg: "RS256", use: "sig" }],
+						}),
+						{
+							status: 200,
+							headers: { "Content-Type": "application/json" },
+						},
+					),
+				);
+			}
+			return originalFetch(input, init);
+		},
+	);
 	try {
 		const tokenFor = async (uid: string): Promise<string> => {
 			const now = Math.floor(Date.now() / 1000);
-			return new SignJWT({ auth_time: now, email: `${uid}@example.com`, email_verified: true })
+			return new SignJWT({
+				auth_time: now,
+				email: `${uid}@example.com`,
+				email_verified: true,
+			})
 				.setProtectedHeader({ alg: "RS256", kid: TEST_KID })
 				.setIssuer("https://securetoken.google.com/comic-messenger")
 				.setAudience("comic-messenger")
@@ -73,7 +95,9 @@ describe("private conversation share links", () => {
 				authenticated(creatorToken, { method: "POST" }),
 			);
 			expect(conversationResponse.status).toBe(201);
-			const { conversationId } = (await conversationResponse.json()) as { conversationId: string };
+			const { conversationId } = (await conversationResponse.json()) as {
+				conversationId: string;
+			};
 
 			const unauthorized = await SELF.fetch(
 				`https://comic.test/api/private/conversations/not-a-member/share-links`,
@@ -86,13 +110,20 @@ describe("private conversation share links", () => {
 				authenticated(creatorToken, { method: "POST" }),
 			);
 			expect(createResponse.status).toBe(201);
-			const link = (await createResponse.json()) as { url: string; expiresAt: number };
-			expect(link.url).toMatch(/^https:\/\/comic\.test\/invite\/[A-Za-z0-9_-]{43}$/);
+			const link = (await createResponse.json()) as {
+				url: string;
+				expiresAt: number;
+			};
+			expect(link.url).toMatch(
+				/^https:\/\/comic\.test\/invite\/[A-Za-z0-9_-]{43}$/,
+			);
 			expect(link.expiresAt).toBeGreaterThan(Date.now());
 
 			const token = new URL(link.url).pathname.split("/").at(-1);
 			expect(token).toBeTruthy();
-			const preview = await SELF.fetch(`https://comic.test/api/private/share-links/${token}`);
+			const preview = await SELF.fetch(
+				`https://comic.test/api/private/share-links/${token}`,
+			);
 			expect(preview.status).toBe(200);
 			expect(await preview.json()).toMatchObject({ valid: true });
 
@@ -101,7 +132,10 @@ describe("private conversation share links", () => {
 				authenticated(recipientToken, { method: "POST" }),
 			);
 			expect(claim.status).toBe(200);
-			expect(await claim.json()).toMatchObject({ joined: true, conversationId });
+			expect(await claim.json()).toMatchObject({
+				joined: true,
+				conversationId,
+			});
 
 			const retry = await SELF.fetch(
 				`https://comic.test/api/private/share-links/${token}/claim`,
@@ -115,7 +149,9 @@ describe("private conversation share links", () => {
 			);
 			expect(secondRecipient.status).toBe(410);
 
-			const expiredPreview = await SELF.fetch(`https://comic.test/api/private/share-links/${token}`);
+			const expiredPreview = await SELF.fetch(
+				`https://comic.test/api/private/share-links/${token}`,
+			);
 			expect(expiredPreview.status).toBe(410);
 		});
 	});
@@ -142,7 +178,9 @@ describe("private conversation share links", () => {
 				"https://comic.test/api/private/conversations",
 				authenticated(creatorToken, { method: "POST" }),
 			);
-			const { conversationId } = (await createdConversation.json()) as { conversationId: string };
+			const { conversationId } = (await createdConversation.json()) as {
+				conversationId: string;
+			};
 			const createdInvitation = await SELF.fetch(
 				`https://comic.test/api/private/conversations/${conversationId}/invitations`,
 				authenticated(creatorToken, {
@@ -152,7 +190,9 @@ describe("private conversation share links", () => {
 				}),
 			);
 			expect(createdInvitation.status).toBe(201);
-			const { invitation } = (await createdInvitation.json()) as { invitation: { id: string } };
+			const { invitation } = (await createdInvitation.json()) as {
+				invitation: { id: string };
+			};
 			const respond = (decision: "accepted" | "declined") =>
 				SELF.fetch(
 					`https://comic.test/api/private/invitations/${invitation.id}/respond`,
@@ -168,7 +208,8 @@ describe("private conversation share links", () => {
 			]);
 			expect([accepted.status, declined.status].sort()).toEqual([200, 409]);
 			const winningDecision = accepted.status === 200 ? "accepted" : "declined";
-			const losingDecision = winningDecision === "accepted" ? "declined" : "accepted";
+			const losingDecision =
+				winningDecision === "accepted" ? "declined" : "accepted";
 			const retryWinner = await respond(winningDecision);
 			expect(retryWinner.status).toBe(200);
 			const retryLoser = await respond(losingDecision);
@@ -184,7 +225,9 @@ describe("private conversation share links", () => {
 				"https://comic.test/api/private/conversations",
 				authenticated(creatorToken, { method: "POST" }),
 			);
-			const { conversationId } = (await conversationResponse.json()) as { conversationId: string };
+			const { conversationId } = (await conversationResponse.json()) as {
+				conversationId: string;
+			};
 			const created = await SELF.fetch(
 				`https://comic.test/api/private/conversations/${conversationId}/share-links`,
 				authenticated(creatorToken, { method: "POST" }),
@@ -201,9 +244,10 @@ describe("private conversation share links", () => {
 				authenticated(creatorToken, { method: "POST" }),
 			);
 			expect(revoked.status).toBe(200);
-			const preview = await SELF.fetch(`https://comic.test/api/private/share-links/${token}`);
+			const preview = await SELF.fetch(
+				`https://comic.test/api/private/share-links/${token}`,
+			);
 			expect(preview.status).toBe(410);
 		});
 	});
-
 });

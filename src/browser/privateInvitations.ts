@@ -97,17 +97,28 @@ export function wirePrivateInvitations(): void {
 		"Créer une conversation",
 	);
 	createButton.type = "button";
-	const shareButton = make("button", "private-secondary", "Créer un lien de partage");
+	const shareButton = make(
+		"button",
+		"private-secondary",
+		"Créer un lien de partage",
+	);
 	shareButton.type = "button";
 	shareButton.hidden = true;
 	const shareLinkOutput = make("input");
 	shareLinkOutput.type = "url";
 	shareLinkOutput.readOnly = true;
 	shareLinkOutput.placeholder = "Le lien de partage apparaîtra ici";
-	shareLinkOutput.setAttribute("aria-label", "Lien d'invitation à la conversation");
+	shareLinkOutput.setAttribute(
+		"aria-label",
+		"Lien d'invitation à la conversation",
+	);
 	shareLinkOutput.hidden = true;
 	const copyShareLink = make("button", "private-secondary", "Copier le lien");
-	const revokeShareLink = make("button", "private-secondary", "Révoquer le lien");
+	const revokeShareLink = make(
+		"button",
+		"private-secondary",
+		"Révoquer le lien",
+	);
 	revokeShareLink.type = "button";
 	revokeShareLink.hidden = true;
 	copyShareLink.type = "button";
@@ -127,7 +138,15 @@ export function wirePrivateInvitations(): void {
 	inviteButton.type = "submit";
 	inviteForm.append(inviteUsername, inviteButton);
 	inviteForm.hidden = true;
-	createSection.append(createButton, conversationInfo, shareButton, shareLinkOutput, copyShareLink, revokeShareLink, inviteForm);
+	createSection.append(
+		createButton,
+		conversationInfo,
+		shareButton,
+		shareLinkOutput,
+		copyShareLink,
+		revokeShareLink,
+		inviteForm,
+	);
 
 	const inboxSection = make("section", "private-section");
 	inboxSection.append(make("h2", undefined, "Invitations reçues"));
@@ -308,7 +327,6 @@ export function wirePrivateInvitations(): void {
 		}
 	});
 
-
 	shareButton.addEventListener("click", async () => {
 		if (!activeConversationId) return;
 		shareButton.disabled = true;
@@ -320,11 +338,16 @@ export function wirePrivateInvitations(): void {
 			// The Worker may see localhost when requests pass through the Codespaces dev proxy.
 			// Rebuild the share URL from this browser's public origin instead.
 			const invitePath = new URL(result.url).pathname;
-			shareLinkOutput.value = new URL(invitePath, window.location.origin).toString();
+			shareLinkOutput.value = new URL(
+				invitePath,
+				window.location.origin,
+			).toString();
 			shareLinkOutput.hidden = false;
 			copyShareLink.hidden = false;
 			revokeShareLink.hidden = false;
-			showMessage(`Lien créé. Il expire le ${new Date(result.expiresAt).toLocaleString()} et ne peut être utilisé qu'une fois.`);
+			showMessage(
+				`Lien créé. Il expire le ${new Date(result.expiresAt).toLocaleString()} et ne peut être utilisé qu'une fois.`,
+			);
 		} catch (error) {
 			showError(error);
 		} finally {
@@ -393,16 +416,25 @@ export function wirePrivateInvitations(): void {
 	});
 	closeButton.addEventListener("click", () => dialog.close());
 
-
-	const inviteToken = location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{43})$/)?.[1];
+	const inviteToken = location.pathname.match(
+		/^\/invite\/([A-Za-z0-9_-]{43})$/,
+	)?.[1];
 	if (inviteToken) {
 		const inviteDialog = make("dialog", "private-dialog");
 		inviteDialog.setAttribute("aria-labelledby", "private-link-title");
-		const inviteTitle = make("header", "dialog-titlebar", "Invitation à une conversation privée");
+		const inviteTitle = make(
+			"header",
+			"dialog-titlebar",
+			"Invitation à une conversation privée",
+		);
 		inviteTitle.id = "private-link-title";
 		const inviteStatus = make("p", "private-status", "Vérification du lien…");
 		inviteStatus.setAttribute("role", "status");
-		const acceptInvite = make("button", "private-primary", "Rejoindre la conversation");
+		const acceptInvite = make(
+			"button",
+			"private-primary",
+			"Rejoindre la conversation",
+		);
 		acceptInvite.type = "button";
 		acceptInvite.disabled = true;
 		const inviteClose = make("button", "private-secondary", "Fermer");
@@ -412,29 +444,42 @@ export function wirePrivateInvitations(): void {
 		document.body.append(inviteDialog);
 		inviteDialog.showModal();
 		let linkIsValid = false;
-		void fetch(`/api/private/share-links/${inviteToken}`).then(async (response) => {
-			const payload = (await response.json().catch(() => ({}))) as { valid?: boolean; fromUsername?: string | null; error?: string };
-			if (!response.ok || !payload.valid) throw new Error(payload.error ?? "Ce lien n'est plus disponible.");
-			linkIsValid = true;
-			inviteStatus.textContent = payload.fromUsername
-				? `@ ${payload.fromUsername} vous invite à rejoindre une conversation privée.`
-				: "Vous êtes invité à rejoindre une conversation privée.";
-			acceptInvite.disabled = false;
-		}).catch((error: unknown) => {
-			inviteStatus.textContent = error instanceof Error ? error.message : String(error);
-		});
+		void fetch(`/api/private/share-links/${inviteToken}`)
+			.then(async (response) => {
+				const payload = (await response.json().catch(() => ({}))) as {
+					valid?: boolean;
+					fromUsername?: string | null;
+					error?: string;
+				};
+				if (!response.ok || !payload.valid)
+					throw new Error(payload.error ?? "Ce lien n'est plus disponible.");
+				linkIsValid = true;
+				inviteStatus.textContent = payload.fromUsername
+					? `@ ${payload.fromUsername} vous invite à rejoindre une conversation privée.`
+					: "Vous êtes invité à rejoindre une conversation privée.";
+				acceptInvite.disabled = false;
+			})
+			.catch((error: unknown) => {
+				inviteStatus.textContent =
+					error instanceof Error ? error.message : String(error);
+			});
 		acceptInvite.addEventListener("click", async () => {
 			acceptInvite.disabled = true;
 			try {
-				if (!await getFirebaseIdToken()) {
+				if (!(await getFirebaseIdToken())) {
 					await signInWithGoogle();
 				}
 				const result = await api<{ conversationId: string }>(
 					`/api/private/share-links/${inviteToken}/claim`,
 					"POST",
 				);
-				inviteStatus.textContent = "Vous avez rejoint la conversation. Vous pouvez maintenant l'ouvrir.";
-				const openChat = make("button", "private-primary", "Ouvrir la conversation");
+				inviteStatus.textContent =
+					"Vous avez rejoint la conversation. Vous pouvez maintenant l'ouvrir.";
+				const openChat = make(
+					"button",
+					"private-primary",
+					"Ouvrir la conversation",
+				);
 				openChat.type = "button";
 				openChat.addEventListener("click", () => {
 					inviteDialog.close();
@@ -442,7 +487,8 @@ export function wirePrivateInvitations(): void {
 				});
 				inviteDialog.append(openChat);
 			} catch (error) {
-				inviteStatus.textContent = error instanceof Error ? error.message : String(error);
+				inviteStatus.textContent =
+					error instanceof Error ? error.message : String(error);
 				acceptInvite.disabled = !linkIsValid;
 			}
 		});

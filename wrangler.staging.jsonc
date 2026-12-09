@@ -1,52 +1,50 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "comic-messenger-staging",
-  "main": "worker/index.ts",
-  "compatibility_date": "2026-07-01",
-  "workers_dev": true,
-  "rules": [
-    { "type": "Text", "globs": ["**/*.sql"], "fallthrough": false }
-  ],
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/api/*",
-      "/invite/*",
-      "/mcp",
-      "/mcp/*",
-      "/studio/s/*",
-      "/studio/strip.svg"
-    ]
-  },
-  "vars": {
-    "ROOMS": ["lobby", "tech-news", "weather-chat"],
-    "MODERATION": "on",
-    "SHORTLINK_CAP": 100
-  },
-  "kv_namespaces": [
-    {
-      "binding": "SHORTLINKS",
-      "id": "cd7f3a38426f403cade1930394ffa73d"
-    }
-  ],
-  "durable_objects": {
-    "bindings": [
-      { "name": "CHAT_ROOM", "class_name": "ChatRoomDO" },
-      { "name": "ROOM_DIRECTORY", "class_name": "RoomDirectoryDO" },
-      { "name": "PRIVATE_CONVERSATION", "class_name": "PrivateConversationDO" },
-      { "name": "USER_DIRECTORY", "class_name": "UserDirectoryDO" }
-    ]
-  },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["ChatRoomDO"] },
-    { "tag": "v2", "new_sqlite_classes": ["RoomDirectoryDO"] },
-    { "tag": "v3", "new_sqlite_classes": ["PrivateConversationDO"] },
-    { "tag": "v4", "new_sqlite_classes": ["UserDirectoryDO"] }
-  ],
-  "observability": {
-    "enabled": true,
-    "logs": { "invocation_logs": false }
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "comic-messenger-staging",
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-07-01",
+	"workers_dev": true,
+	"rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": false }],
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*",
+			"/invite/*",
+			"/mcp",
+			"/mcp/*",
+			"/studio/s/*",
+			"/studio/strip.svg"
+		]
+	},
+	"vars": {
+		"ROOMS": ["lobby", "tech-news", "weather-chat"],
+		"MODERATION": "on",
+		"SHORTLINK_CAP": 100
+	},
+	"kv_namespaces": [
+		{
+			"binding": "SHORTLINKS",
+			"id": "cd7f3a38426f403cade1930394ffa73d"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{ "name": "CHAT_ROOM", "class_name": "ChatRoomDO" },
+			{ "name": "ROOM_DIRECTORY", "class_name": "RoomDirectoryDO" },
+			{ "name": "PRIVATE_CONVERSATION", "class_name": "PrivateConversationDO" },
+			{ "name": "USER_DIRECTORY", "class_name": "UserDirectoryDO" }
+		]
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["ChatRoomDO"] },
+		{ "tag": "v2", "new_sqlite_classes": ["RoomDirectoryDO"] },
+		{ "tag": "v3", "new_sqlite_classes": ["PrivateConversationDO"] },
+		{ "tag": "v4", "new_sqlite_classes": ["UserDirectoryDO"] }
+	],
+	"observability": {
+		"enabled": true,
+		"logs": { "invocation_logs": false }
+	}
 }

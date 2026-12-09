@@ -153,7 +153,10 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			return this.createConversation(request);
 		}
 
-		if (url.pathname === "/internal/share-links/authorize" && request.method === "POST") {
+		if (
+			url.pathname === "/internal/share-links/authorize" &&
+			request.method === "POST"
+		) {
 			return this.authorizeShareLink(request);
 		}
 
@@ -251,7 +254,6 @@ export class PrivateConversationDO extends DurableObject<Env> {
 		return Response.json({ created: true }, { status: 201 });
 	}
 
-
 	private async authorizeShareLink(request: Request): Promise<Response> {
 		let body: { creatorUid?: unknown };
 		try {
@@ -259,12 +261,18 @@ export class PrivateConversationDO extends DurableObject<Env> {
 		} catch {
 			return Response.json({ error: "Invalid JSON" }, { status: 400 });
 		}
-		if (typeof body.creatorUid !== "string" || body.creatorUid.length === 0 || body.creatorUid.length > 128)
+		if (
+			typeof body.creatorUid !== "string" ||
+			body.creatorUid.length === 0 ||
+			body.creatorUid.length > 128
+		)
 			return Response.json({ error: "Invalid creator" }, { status: 400 });
-		const member = this.ctx.storage.sql.exec(
-			"SELECT id FROM conversation_members WHERE uid = ? AND left_seq IS NULL LIMIT 1",
-			body.creatorUid,
-		).toArray()[0];
+		const member = this.ctx.storage.sql
+			.exec(
+				"SELECT id FROM conversation_members WHERE uid = ? AND left_seq IS NULL LIMIT 1",
+				body.creatorUid,
+			)
+			.toArray()[0];
 		return member
 			? Response.json({ authorized: true })
 			: Response.json({ error: "Not a conversation member" }, { status: 403 });
