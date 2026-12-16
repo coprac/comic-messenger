@@ -823,6 +823,8 @@ describe("private conversation authentication", () => {
 				result.episode.closed_at! + 7 * 24 * 60 * 60 * 1000,
 			);
 			expect(result.copies).toHaveLength(2);
+			// The late member joined at sequence 2 and must not receive this sequence-1 episode.
+			expect(result.copies.map((copy) => copy.membership_id)).toEqual([1, 2]);
 			expect(result.copies[0]?.expires_at).toBe(result.episode.album_expires_at);
 			expect(result.copies[1]?.expires_at).toBe(result.episode.album_expires_at);
 		} finally {
