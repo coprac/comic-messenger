@@ -786,7 +786,12 @@ export class PrivateConversationDO extends DurableObject<Env> {
 				uid: identity.uid,
 			});
 
-			// A participant returning during the grace period keeps the episode open.
+			// Enforce the deadline even if the platform delivers the alarm late.
+			const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
+			if (closeAt !== undefined && closeAt <= Date.now() && !this.hasAuthenticatedSockets()) {
+				this.closeCurrentEpisode();
+			}
+			// A participant returning before the deadline keeps the episode open.
 			await this.ctx.storage.delete(EPISODE_CLOSE_ALARM_KEY);
 			await this.scheduleNextAlarm();
 			ws.send(JSON.stringify({ type: "authenticated" }));
