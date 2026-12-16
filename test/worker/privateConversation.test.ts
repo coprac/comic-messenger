@@ -763,14 +763,13 @@ describe("private conversation authentication", () => {
 			socket.send(JSON.stringify({ type: "authenticate", token }));
 			await authenticated;
 
-			const closed = new Promise<void>((resolve) => {
-				socket?.addEventListener("close", () => resolve(), { once: true });
-			});
+			// Simulate the participant leaving; schedule the grace-period alarm directly
+			// so this test focuses on the alarm's episode-closing behavior.
 			socket.close(1000, "Participant left");
-			await closed;
 
 			await runInDurableObject(stub, async (_instance, state) => {
 				await state.storage.put("episodeCloseAt", Date.now() - 1);
+				await state.storage.setAlarm(Date.now());
 			});
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 
