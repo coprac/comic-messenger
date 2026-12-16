@@ -818,9 +818,11 @@ describe("private conversation authentication", () => {
 				return { episode, copies };
 			});
 
-			expect(result.episode.closed_at).toEqual(expect.any(Number));
+			const closedAt = result.episode.closed_at;
+			if (closedAt === null) throw new Error("Episode was not closed");
+			expect(closedAt).toEqual(expect.any(Number));
 			expect(result.episode.album_expires_at).toBe(
-				result.episode.closed_at! + 7 * 24 * 60 * 60 * 1000,
+				closedAt + 7 * 24 * 60 * 60 * 1000,
 			);
 			expect(result.copies).toHaveLength(2);
 			// The late member joined at sequence 2 and must not receive this sequence-1 episode.
