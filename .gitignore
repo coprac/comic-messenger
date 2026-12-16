@@ -16,3 +16,6 @@ DO_EXTRACT.md
 .claude/skills/adding-art-packs/SKILL.md
 # source art for hand-packed atlases; only the packed sheet and manifest ship
 tools/avb/custom/
+
+# Firebase local cache
+.firebase/
