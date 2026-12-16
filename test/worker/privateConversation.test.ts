@@ -147,6 +147,9 @@ describe("private conversation authentication", () => {
 			secondSocket.addEventListener("close", resolve, { once: true });
 		});
 
+		await runInDurableObject(stub, async (_instance, state) => {
+			await state.storage.setAlarm(Date.now() - 1);
+		});
 		const firstAlarmRan = await runDurableObjectAlarm(stub);
 
 		expect(firstAlarmRan).toBe(true);
@@ -171,6 +174,9 @@ describe("private conversation authentication", () => {
 			}
 		});
 
+		await runInDurableObject(stub, async (_instance, state) => {
+			await state.storage.setAlarm(Date.now() - 1);
+		});
 		const secondAlarmRan = await runDurableObjectAlarm(stub);
 
 		expect(secondAlarmRan).toBe(true);
@@ -769,7 +775,7 @@ describe("private conversation authentication", () => {
 
 			await runInDurableObject(stub, async (_instance, state) => {
 				await state.storage.put("episodeCloseAt", Date.now() - 1);
-				await state.storage.setAlarm(Date.now());
+				await state.storage.setAlarm(Date.now() - 1);
 			});
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 
