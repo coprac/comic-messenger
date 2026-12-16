@@ -392,6 +392,15 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			await this.ctx.storage.delete(EPISODE_CLOSE_ALARM_KEY);
 		}
 
+		// Album copies are retained independently and become unavailable at expiry.
+		this.ctx.storage.sql.exec(
+			`UPDATE conversation_album_copies
+			 SET deleted_at = ?
+			 WHERE deleted_at IS NULL AND expires_at <= ?`,
+			now,
+			now,
+		);
+
 		await this.scheduleNextAlarm();
 	}
 
@@ -445,6 +454,20 @@ export class PrivateConversationDO extends DurableObject<Env> {
 		const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
 		if (closeAt !== undefined && (nextDeadline === undefined || closeAt < nextDeadline)) {
 			nextDeadline = closeAt;
+		}
+
+		const nextAlbumExpiry = this.ctx.storage.sql
+			.exec<{ expires_at: number | null }>(
+				`SELECT MIN(expires_at) AS expires_at
+				 FROM conversation_album_copies
+				 WHERE deleted_at IS NULL`,
+			)
+			.one().expires_at;
+		if (
+			nextAlbumExpiry !== null &&
+			(nextDeadline === undefined || nextAlbumExpiry < nextDeadline)
+		) {
+			nextDeadline = nextAlbumExpiry;
 		}
 
 		if (nextDeadline === undefined) {
