@@ -451,7 +451,7 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			await this.ctx.storage.deleteAlarm();
 		} else {
 			// Durable Object alarms must be scheduled at or after the current time.
-			await this.ctx.storage.setAlarm(Math.max(Date.now(), nextDeadline));
+			await this.ctx.storage.setAlarm(Math.max(Date.now() + 1_000, nextDeadline));
 		}
 	}
 
