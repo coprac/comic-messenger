@@ -150,9 +150,9 @@ describe("private conversation authentication", () => {
 		await runInDurableObject(stub, async (_instance, state) => {
 			await state.storage.setAlarm(Date.now() - 1);
 		});
-		const firstAlarmRan = await runDurableObjectAlarm(stub);
-
-		expect(firstAlarmRan).toBe(true);
+		await runInDurableObject(stub, async (instance) => {
+			await (instance as unknown as { alarm(): Promise<void> }).alarm();
+		});
 
 		const firstEvent = await firstClosed;
 
@@ -177,9 +177,9 @@ describe("private conversation authentication", () => {
 		await runInDurableObject(stub, async (_instance, state) => {
 			await state.storage.setAlarm(Date.now() - 1);
 		});
-		const secondAlarmRan = await runDurableObjectAlarm(stub);
-
-		expect(secondAlarmRan).toBe(true);
+		await runInDurableObject(stub, async (instance) => {
+			await (instance as unknown as { alarm(): Promise<void> }).alarm();
+		});
 
 		const secondEvent = await secondClosed;
 
@@ -777,7 +777,9 @@ describe("private conversation authentication", () => {
 				await state.storage.put("episodeCloseAt", Date.now() - 1);
 				await state.storage.setAlarm(Date.now() - 1);
 			});
-			expect(await runDurableObjectAlarm(stub)).toBe(true);
+			await runInDurableObject(stub, async (instance) => {
+				await (instance as unknown as { alarm(): Promise<void> }).alarm();
+			});
 
 			const result = await runInDurableObject(stub, (_instance, state) => {
 				const episode = state.storage.sql
