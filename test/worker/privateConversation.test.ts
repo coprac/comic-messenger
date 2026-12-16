@@ -686,4 +686,119 @@ describe("private conversation authentication", () => {
 			vi.unstubAllGlobals();
 		}
 	});
+	it("closes the episode after the last participant leaves and creates private album copies", async () => {
+		const { privateKey, publicKey } = await websocketTestKeyPair;
+		const jwk = await exportJWK(publicKey);
+		const uid = "episode-owner-test";
+		const token = await new SignJWT({
+			auth_time: Math.floor(Date.now() / 1000),
+		})
+			.setProtectedHeader({ alg: "RS256", kid: WEBSOCKET_TEST_KID })
+			.setSubject(uid)
+			.setIssuer("https://securetoken.google.com/comic-messenger")
+			.setAudience("comic-messenger")
+			.setIssuedAt()
+			.setExpirationTime("1h")
+			.sign(privateKey);
+
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({
+					keys: [{ ...jwk, kid: WEBSOCKET_TEST_KID, alg: "RS256", use: "sig" }],
+				}),
+			),
+		);
+
+		const stub = env.PRIVATE_CONVERSATION.getByName("private-episode-close-album");
+		await runInDurableObject(stub, (_instance, state) => {
+			const sql = state.storage.sql;
+			const now = Date.now();
+			sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES ('episode-member-test', 'member', 1, ?)",
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES ('late-member-test', 'member', 2, ?)",
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_episodes (started_at, last_message_at) VALUES (?, ?)",
+				now,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_messages (episode_id, sender_uid, text, created_at, client_message_id) VALUES (1, ?, 'episode message', ?, 'episode-message-1')",
+				uid,
+				now,
+			);
+		});
+
+		let socket: WebSocket | undefined;
+		try {
+			const response = await stub.fetch("https://comic.test/websocket", {
+				headers: { Upgrade: "websocket" },
+			});
+			socket = response.webSocket ?? undefined;
+			if (!socket) throw new Error("WebSocket connection failed");
+			socket.accept();
+
+			const authenticated = new Promise<void>((resolve, reject) => {
+				socket?.addEventListener("message", (event) => {
+					const message = JSON.parse(String(event.data)) as { type: string };
+					if (message.type === "authenticated") resolve();
+					else reject(new Error("Unexpected authentication response"));
+				}, { once: true });
+			});
+			socket.send(JSON.stringify({ type: "authenticate", token }));
+			await authenticated;
+
+			const closed = new Promise<void>((resolve) => {
+				socket?.addEventListener("close", () => resolve(), { once: true });
+			});
+			socket.close(1000, "Participant left");
+			await closed;
+
+			await runInDurableObject(stub, async (_instance, state) => {
+				await state.storage.put("episodeCloseAt", Date.now() - 1);
+			});
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+			const result = await runInDurableObject(stub, (_instance, state) => {
+				const episode = state.storage.sql
+					.exec<{ closed_at: number | null; album_expires_at: number | null }>(
+						"SELECT closed_at, album_expires_at FROM conversation_episodes WHERE id = 1",
+					)
+					.one();
+				const copies = state.storage.sql
+					.exec<{ membership_id: number; expires_at: number }>(
+						"SELECT membership_id, expires_at FROM conversation_album_copies ORDER BY membership_id",
+					)
+					.toArray();
+				return { episode, copies };
+			});
+
+			expect(result.episode.closed_at).toEqual(expect.any(Number));
+			expect(result.episode.album_expires_at).toBe(
+				result.episode.closed_at! + 7 * 24 * 60 * 60 * 1000,
+			);
+			expect(result.copies).toHaveLength(2);
+			expect(result.copies[0]?.expires_at).toBe(result.episode.album_expires_at);
+			expect(result.copies[1]?.expires_at).toBe(result.episode.album_expires_at);
+		} finally {
+			socket?.close();
+			vi.unstubAllGlobals();
+		}
+	});
+
 });
