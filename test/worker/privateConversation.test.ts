@@ -739,7 +739,9 @@ describe("private conversation authentication", () => {
 			),
 		);
 
-		const stub = env.PRIVATE_CONVERSATION.getByName("private-episode-close-album");
+		const stub = env.PRIVATE_CONVERSATION.getByName(
+			"private-episode-close-album",
+		);
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			const now = Date.now();
@@ -783,11 +785,15 @@ describe("private conversation authentication", () => {
 			socket.accept();
 
 			const authenticated = new Promise<void>((resolve, reject) => {
-				socket?.addEventListener("message", (event) => {
-					const message = JSON.parse(String(event.data)) as { type: string };
-					if (message.type === "authenticated") resolve();
-					else reject(new Error("Unexpected authentication response"));
-				}, { once: true });
+				socket?.addEventListener(
+					"message",
+					(event) => {
+						const message = JSON.parse(String(event.data)) as { type: string };
+						if (message.type === "authenticated") resolve();
+						else reject(new Error("Unexpected authentication response"));
+					},
+					{ once: true },
+				);
 			});
 			socket.send(JSON.stringify({ type: "authenticate", token }));
 			await authenticated;
@@ -827,8 +833,12 @@ describe("private conversation authentication", () => {
 			expect(result.copies).toHaveLength(2);
 			// The late member joined at sequence 2 and must not receive this sequence-1 episode.
 			expect(result.copies.map((copy) => copy.membership_id)).toEqual([1, 2]);
-			expect(result.copies[0]?.expires_at).toBe(result.episode.album_expires_at);
-			expect(result.copies[1]?.expires_at).toBe(result.episode.album_expires_at);
+			expect(result.copies[0]?.expires_at).toBe(
+				result.episode.album_expires_at,
+			);
+			expect(result.copies[1]?.expires_at).toBe(
+				result.episode.album_expires_at,
+			);
 		} finally {
 			socket?.close();
 			vi.unstubAllGlobals();
@@ -838,37 +848,68 @@ describe("private conversation authentication", () => {
 	it("keeps an episode open when a participant returns during the grace period", async () => {
 		const uid = "episode-reconnect-test";
 		const token = await authenticateTestUser(uid);
-		const stub = env.PRIVATE_CONVERSATION.getByName("private-episode-reconnect");
+		const stub = env.PRIVATE_CONVERSATION.getByName(
+			"private-episode-reconnect",
+		);
 		await runInDurableObject(stub, (_instance, state) => {
 			const now = Date.now();
 			const sql = state.storage.sql;
-			sql.exec("INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)", uid, now);
-			sql.exec("INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)", uid, now);
-			sql.exec("INSERT INTO conversation_episodes (started_at, last_message_at) VALUES (?, ?)", now, now);
-			sql.exec("INSERT INTO conversation_messages (episode_id, sender_uid, text, created_at, client_message_id) VALUES (1, ?, 'still here', ?, 'reconnect-message')", uid, now);
+			sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_episodes (started_at, last_message_at) VALUES (?, ?)",
+				now,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_messages (episode_id, sender_uid, text, created_at, client_message_id) VALUES (1, ?, 'still here', ?, 'reconnect-message')",
+				uid,
+				now,
+			);
 		});
 		let socket: WebSocket | undefined;
 		try {
 			await runInDurableObject(stub, async (_instance, state) => {
 				await state.storage.put("episodeCloseAt", Date.now() + 30_000);
 			});
-			const response = await stub.fetch("https://comic.test/websocket", { headers: { Upgrade: "websocket" } });
+			const response = await stub.fetch("https://comic.test/websocket", {
+				headers: { Upgrade: "websocket" },
+			});
 			socket = response.webSocket ?? undefined;
 			if (!socket) throw new Error("WebSocket connection failed");
 			socket.accept();
 			const authenticated = new Promise<void>((resolve, reject) => {
-				socket?.addEventListener("message", (event) => {
-					const message = JSON.parse(String(event.data)) as { type: string };
-					if (message.type === "authenticated") resolve();
-					else reject(new Error("Unexpected authentication response"));
-				}, { once: true });
+				socket?.addEventListener(
+					"message",
+					(event) => {
+						const message = JSON.parse(String(event.data)) as { type: string };
+						if (message.type === "authenticated") resolve();
+						else reject(new Error("Unexpected authentication response"));
+					},
+					{ once: true },
+				);
 			});
 			socket.send(JSON.stringify({ type: "authenticate", token }));
 			await authenticated;
-			const state = await runInDurableObject(stub, async (_instance, state) => ({
-				episode: state.storage.sql.exec<{ closed_at: number | null }>("SELECT closed_at FROM conversation_episodes WHERE id = 1").one(),
+			const state = await runInDurableObject(
+				stub,
+				async (_instance, state) => ({
+					episode: state.storage.sql
+						.exec<{ closed_at: number | null }>(
+							"SELECT closed_at FROM conversation_episodes WHERE id = 1",
+						)
+						.one(),
 					closeAt: await state.storage.get<number>("episodeCloseAt"),
-			}));
+				}),
+			);
 			expect(state.episode.closed_at).toBeNull();
 			expect(state.closeAt).toBeUndefined();
 		} finally {
@@ -880,35 +921,66 @@ describe("private conversation authentication", () => {
 	it("closes an overdue episode before accepting a returning participant", async () => {
 		const uid = "episode-overdue-reconnect-test";
 		const token = await authenticateTestUser(uid);
-		const stub = env.PRIVATE_CONVERSATION.getByName("private-episode-overdue-reconnect");
+		const stub = env.PRIVATE_CONVERSATION.getByName(
+			"private-episode-overdue-reconnect",
+		);
 		await runInDurableObject(stub, async (_instance, state) => {
 			const now = Date.now();
 			const sql = state.storage.sql;
-			sql.exec("INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)", uid, now);
-			sql.exec("INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)", uid, now);
-			sql.exec("INSERT INTO conversation_episodes (started_at, last_message_at) VALUES (?, ?)", now, now);
-			sql.exec("INSERT INTO conversation_messages (episode_id, sender_uid, text, created_at, client_message_id) VALUES (1, ?, 'closed before return', ?, 'overdue-message')", uid, now);
+			sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, ?, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES (?, 'creator', 1, ?)",
+				uid,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_episodes (started_at, last_message_at) VALUES (?, ?)",
+				now,
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_messages (episode_id, sender_uid, text, created_at, client_message_id) VALUES (1, ?, 'closed before return', ?, 'overdue-message')",
+				uid,
+				now,
+			);
 			await state.storage.put("episodeCloseAt", now - 1);
 		});
 		let socket: WebSocket | undefined;
 		try {
-			const response = await stub.fetch("https://comic.test/websocket", { headers: { Upgrade: "websocket" } });
+			const response = await stub.fetch("https://comic.test/websocket", {
+				headers: { Upgrade: "websocket" },
+			});
 			socket = response.webSocket ?? undefined;
 			if (!socket) throw new Error("WebSocket connection failed");
 			socket.accept();
 			const authenticated = new Promise<void>((resolve, reject) => {
-				socket?.addEventListener("message", (event) => {
-					const message = JSON.parse(String(event.data)) as { type: string };
-					if (message.type === "authenticated") resolve();
-					else reject(new Error("Unexpected authentication response"));
-				}, { once: true });
+				socket?.addEventListener(
+					"message",
+					(event) => {
+						const message = JSON.parse(String(event.data)) as { type: string };
+						if (message.type === "authenticated") resolve();
+						else reject(new Error("Unexpected authentication response"));
+					},
+					{ once: true },
+				);
 			});
 			socket.send(JSON.stringify({ type: "authenticate", token }));
 			await authenticated;
-			const state = await runInDurableObject(stub, async (_instance, state) => ({
-				episode: state.storage.sql.exec<{ closed_at: number | null }>("SELECT closed_at FROM conversation_episodes WHERE id = 1").one(),
+			const state = await runInDurableObject(
+				stub,
+				async (_instance, state) => ({
+					episode: state.storage.sql
+						.exec<{ closed_at: number | null }>(
+							"SELECT closed_at FROM conversation_episodes WHERE id = 1",
+						)
+						.one(),
 					closeAt: await state.storage.get<number>("episodeCloseAt"),
-			}));
+				}),
+			);
 			expect(state.episode.closed_at).toEqual(expect.any(Number));
 			expect(state.closeAt).toBeUndefined();
 		} finally {
@@ -922,18 +994,36 @@ describe("private conversation authentication", () => {
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			const now = Date.now();
-			sql.exec("INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, 'album-owner', ?)", now);
-			sql.exec("INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES ('album-owner', 'creator', 1, ?)", now);
-			sql.exec("INSERT INTO conversation_episodes (started_at, last_message_at, closed_at, album_expires_at) VALUES (?, ?, ?, ?)", now - 100, now - 100, now - 100, now - 1);
-			sql.exec("INSERT INTO conversation_album_copies (membership_id, episode_id, expires_at) VALUES (1, 1, ?)", now - 1);
+			sql.exec(
+				"INSERT INTO private_conversation (id, creator_uid, created_at) VALUES (1, 'album-owner', ?)",
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_members (uid, role, joined_seq, joined_at) VALUES ('album-owner', 'creator', 1, ?)",
+				now,
+			);
+			sql.exec(
+				"INSERT INTO conversation_episodes (started_at, last_message_at, closed_at, album_expires_at) VALUES (?, ?, ?, ?)",
+				now - 100,
+				now - 100,
+				now - 100,
+				now - 1,
+			);
+			sql.exec(
+				"INSERT INTO conversation_album_copies (membership_id, episode_id, expires_at) VALUES (1, 1, ?)",
+				now - 1,
+			);
 		});
 		await runInDurableObject(stub, async (instance) => {
 			await (instance as unknown as { alarm(): Promise<void> }).alarm();
 		});
 		const copy = await runInDurableObject(stub, (_instance, state) =>
-			state.storage.sql.exec<{ deleted_at: number | null }>("SELECT deleted_at FROM conversation_album_copies WHERE id = 1").one(),
+			state.storage.sql
+				.exec<{ deleted_at: number | null }>(
+					"SELECT deleted_at FROM conversation_album_copies WHERE id = 1",
+				)
+				.one(),
 		);
 		expect(copy.deleted_at).toEqual(expect.any(Number));
 	});
-
 });

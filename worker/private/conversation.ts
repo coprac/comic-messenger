@@ -413,10 +413,14 @@ export class PrivateConversationDO extends DurableObject<Env> {
 
 		if (!this.hasAuthenticatedSockets()) {
 			const openEpisode = this.ctx.storage.sql
-				.exec("SELECT id FROM conversation_episodes WHERE closed_at IS NULL LIMIT 1")
+				.exec(
+					"SELECT id FROM conversation_episodes WHERE closed_at IS NULL LIMIT 1",
+				)
 				.toArray()[0];
 			if (openEpisode) {
-				const existing = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
+				const existing = await this.ctx.storage.get<number>(
+					EPISODE_CLOSE_ALARM_KEY,
+				);
 				if (existing === undefined) {
 					await this.ctx.storage.put(
 						EPISODE_CLOSE_ALARM_KEY,
@@ -436,7 +440,9 @@ export class PrivateConversationDO extends DurableObject<Env> {
 	private hasAuthenticatedSockets(): boolean {
 		return this.ctx.getWebSockets().some((socket) => {
 			const state = socket.deserializeAttachment() as PrivateSocketState;
-			return state.authenticated && socket.readyState === WebSocket.READY_STATE_OPEN;
+			return (
+				state.authenticated && socket.readyState === WebSocket.READY_STATE_OPEN
+			);
 		});
 	}
 
@@ -452,7 +458,10 @@ export class PrivateConversationDO extends DurableObject<Env> {
 		}
 
 		const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
-		if (closeAt !== undefined && (nextDeadline === undefined || closeAt < nextDeadline)) {
+		if (
+			closeAt !== undefined &&
+			(nextDeadline === undefined || closeAt < nextDeadline)
+		) {
 			nextDeadline = closeAt;
 		}
 
@@ -474,7 +483,9 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			await this.ctx.storage.deleteAlarm();
 		} else {
 			// Durable Object alarms must be scheduled at or after the current time.
-			await this.ctx.storage.setAlarm(Math.max(Date.now() + 1_000, nextDeadline));
+			await this.ctx.storage.setAlarm(
+				Math.max(Date.now() + 1_000, nextDeadline),
+			);
 		}
 	}
 
@@ -806,8 +817,14 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			}
 
 			// Enforce the deadline even if the platform delivers the alarm late.
-			const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
-			if (closeAt !== undefined && closeAt <= Date.now() && !this.hasAuthenticatedSockets()) {
+			const closeAt = await this.ctx.storage.get<number>(
+				EPISODE_CLOSE_ALARM_KEY,
+			);
+			if (
+				closeAt !== undefined &&
+				closeAt <= Date.now() &&
+				!this.hasAuthenticatedSockets()
+			) {
 				this.closeCurrentEpisode();
 			}
 
