@@ -8,6 +8,10 @@ interface PrivateSocketState {
 	authDeadline?: number;
 }
 
+const EPISODE_CLOSE_GRACE_MS = 30_000;
+const ALBUM_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const EPISODE_CLOSE_ALARM_KEY = "episodeCloseAt";
+
 interface AuthenticationMessage {
 	type: "authenticate";
 	token: string;
@@ -193,11 +197,7 @@ export class PrivateConversationDO extends DurableObject<Env> {
 			authDeadline,
 		});
 
-		const currentAlarm = await this.ctx.storage.getAlarm();
-
-		if (currentAlarm === null || authDeadline < currentAlarm) {
-			await this.ctx.storage.setAlarm(authDeadline);
-		}
+		await this.scheduleNextAlarm();
 
 		return new Response(null, {
 			status: 101,
@@ -374,27 +374,125 @@ export class PrivateConversationDO extends DurableObject<Env> {
 
 	async alarm(): Promise<void> {
 		const now = Date.now();
-		let nextDeadline: number | undefined;
 
 		for (const ws of this.ctx.getWebSockets()) {
 			const state = ws.deserializeAttachment() as PrivateSocketState;
+			if (state.authenticated) continue;
 
-			if (state.authenticated) {
-				continue;
-			}
-
-			const deadline = state.authDeadline ?? 0;
-
-			if (deadline <= now) {
+			if ((state.authDeadline ?? 0) <= now) {
 				ws.close(1008, "Authentication timeout");
-			} else if (nextDeadline === undefined || deadline < nextDeadline) {
+			}
+		}
+
+		const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
+		if (closeAt !== undefined && closeAt <= now) {
+			if (!this.hasAuthenticatedSockets()) {
+				this.closeCurrentEpisode();
+			}
+			await this.ctx.storage.delete(EPISODE_CLOSE_ALARM_KEY);
+		}
+
+		await this.scheduleNextAlarm();
+	}
+
+	async webSocketClose(ws: WebSocket): Promise<void> {
+		const state = ws.deserializeAttachment() as PrivateSocketState;
+		if (!state.authenticated) {
+			await this.scheduleNextAlarm();
+			return;
+		}
+
+		if (!this.hasAuthenticatedSockets()) {
+			const openEpisode = this.ctx.storage.sql
+				.exec("SELECT id FROM conversation_episodes WHERE closed_at IS NULL LIMIT 1")
+				.toArray()[0];
+			if (openEpisode) {
+				const existing = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
+				if (existing === undefined) {
+					await this.ctx.storage.put(
+						EPISODE_CLOSE_ALARM_KEY,
+						Date.now() + EPISODE_CLOSE_GRACE_MS,
+					);
+				}
+			}
+		}
+
+		await this.scheduleNextAlarm();
+	}
+
+	async webSocketError(ws: WebSocket): Promise<void> {
+		await this.webSocketClose(ws);
+	}
+
+	private hasAuthenticatedSockets(): boolean {
+		return this.ctx.getWebSockets().some((socket) => {
+			const state = socket.deserializeAttachment() as PrivateSocketState;
+			return state.authenticated && socket.readyState === WebSocket.READY_STATE_OPEN;
+		});
+	}
+
+	private async scheduleNextAlarm(): Promise<void> {
+		let nextDeadline: number | undefined;
+		for (const ws of this.ctx.getWebSockets()) {
+			const state = ws.deserializeAttachment() as PrivateSocketState;
+			if (state.authenticated) continue;
+			const deadline = state.authDeadline ?? 0;
+			if (nextDeadline === undefined || deadline < nextDeadline) {
 				nextDeadline = deadline;
 			}
 		}
 
-		if (nextDeadline !== undefined) {
+		const closeAt = await this.ctx.storage.get<number>(EPISODE_CLOSE_ALARM_KEY);
+		if (closeAt !== undefined && (nextDeadline === undefined || closeAt < nextDeadline)) {
+			nextDeadline = closeAt;
+		}
+
+		if (nextDeadline === undefined) {
+			await this.ctx.storage.deleteAlarm();
+		} else {
 			await this.ctx.storage.setAlarm(nextDeadline);
 		}
+	}
+
+	private closeCurrentEpisode(): void {
+		const sql = this.ctx.storage.sql;
+		const now = Date.now();
+		this.ctx.storage.transactionSync(() => {
+			const episode = sql
+				.exec<{ id: number }>(
+					"SELECT id FROM conversation_episodes WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1",
+				)
+				.toArray()[0];
+			if (!episode) return;
+
+			const range = sql
+				.exec<{ first_seq: number | null; last_seq: number | null }>(
+					"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM conversation_messages WHERE episode_id = ?",
+					episode.id,
+				)
+				.one();
+			if (range.first_seq === null || range.last_seq === null) return;
+
+			const expiresAt = now + ALBUM_RETENTION_MS;
+			sql.exec(
+				"UPDATE conversation_episodes SET closed_at = ?, album_expires_at = ? WHERE id = ? AND closed_at IS NULL",
+				now,
+				expiresAt,
+				episode.id,
+			);
+			sql.exec(
+				`INSERT OR IGNORE INTO conversation_album_copies
+					(membership_id, episode_id, expires_at)
+					SELECT id, ?, ?
+					FROM conversation_members
+					WHERE joined_seq <= ?
+						AND (left_seq IS NULL OR left_seq >= ?)`,
+				episode.id,
+				expiresAt,
+				range.last_seq,
+				range.first_seq,
+			);
+		});
 	}
 
 	async webSocketMessage(
@@ -688,6 +786,9 @@ export class PrivateConversationDO extends DurableObject<Env> {
 				uid: identity.uid,
 			});
 
+			// A participant returning during the grace period keeps the episode open.
+			await this.ctx.storage.delete(EPISODE_CLOSE_ALARM_KEY);
+			await this.scheduleNextAlarm();
 			ws.send(JSON.stringify({ type: "authenticated" }));
 		} catch {
 			ws.close(1008, "Authentication failed");
